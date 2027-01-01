@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#12161f" />
+  <meta name="description" content="Personal guitar fretboard trainer for learning note positions." />
+  <title>Fretboard Trainer</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">🎸</span>
+        <h1>Fretboard</h1>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="soundToggleBtn" class="icon-btn" type="button" aria-label="Toggle sound" title="Toggle sound">
+          🔊
+        </button>
+        <button id="openSettingsBtn" class="icon-btn" type="button" aria-label="Open settings" title="Customize drill">
+          ⚙️
+        </button>
+      </div>
+    </header>
+
+    <!-- Mode Switcher & Live Stats -->
+    <section class="controls-strip" aria-label="Exercise mode and statistics">
+      <div class="mode-tabs" role="tablist" aria-label="Exercise mode">
+        <button id="modeIdentifyBtn" class="mode-tab active" role="tab" aria-selected="true" type="button">
+          Name That Note
+        </button>
+        <button id="modeFindBtn" class="mode-tab" role="tab" aria-selected="false" type="button">
+          Note Finder
+        </button>
+      </div>
+
+      <div class="stats-row">
+        <span class="stat-pill">Score: <strong id="statScore">0/0</strong></span>
+        <span class="stat-pill">Acc: <strong id="statAccuracy">—</strong></span>
+        <span class="stat-pill">Streak: <strong id="statStreak">0</strong></span>
+        <button id="resetStatsBtn" class="text-btn" type="button" title="Reset session stats">Reset</button>
+      </div>
+    </section>
+
+    <!-- Main Quiz Stage -->
+    <main class="stage">
+      <section class="prompt-card" aria-live="polite">
+        <div class="prompt-main">
+          <p id="promptLabel" class="prompt-label">Identify the highlighted note</p>
+          <p id="promptTarget" class="prompt-target">—</p>
+        </div>
+        <div class="prompt-actions">
+          <button id="replaySoundBtn" class="secondary-btn" type="button" title="Replay note (R)">
+            ▶ Hear
+          </button>
+          <button id="nextBtn" class="secondary-btn" type="button" title="Skip / Next (Space)">
+            Next →
+          </button>
+        </div>
+      </section>
+
+      <p id="feedbackBanner" class="feedback-banner" role="status" aria-live="polite"></p>
+
+      <!-- Interactive SVG Fretboard -->
+      <section class="fretboard-card" aria-label="Interactive guitar fretboard">
+        <div id="fretboardScroll" class="fretboard-scroll">
+          <svg id="fretboardSvg" class="fretboard-svg" role="img" aria-label="Guitar fretboard"></svg>
+        </div>
+        <div class="fretboard-meta">
+          <span id="metaTuning">Standard</span>
+          <span id="metaRange">Frets 0–12</span>
+        </div>
+      </section>
+
+      <!-- Answer Keypad (used in Name That Note mode) -->
+      <section id="answerKeypad" class="answer-keypad" aria-label="Note answer buttons"></section>
+
+      <!-- Helper Hint (used in Note Finder mode) -->
+      <p id="finderHint" class="finder-hint hidden">
+        Tap the matching fret on the fretboard above. Every fret plays its real pitch.
+      </p>
+    </main>
+  </div>
+
+  <!-- Settings Backdrop + Drawer -->
+  <div id="settingsBackdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
+  <aside id="settingsDrawer" class="settings-drawer hidden" aria-label="Drill settings" role="dialog" aria-modal="true">
+    <div class="drawer-header">
+      <h2>Customize Drill</h2>
+      <button id="closeSettingsBtn" class="icon-btn" type="button" aria-label="Close settings">✕</button>
+    </div>
+
+    <div class="drawer-body">
+      <!-- Tuning -->
+      <div class="setting-group">
+        <label for="settingTuning" class="setting-label">Instrument &amp; Tuning</label>
+        <select id="settingTuning" class="select-input"></select>
+      </div>
+
+      <!-- Fret Range -->
+      <div class="setting-group">
+        <span class="setting-label">Fret Range (0 = Open String)</span>
+        <div class="range-row">
+          <label class="range-field">
+            <span>From</span>
+            <input id="settingMinFret" type="number" min="0" max="24" step="1" />
+          </label>
+          <label class="range-field">
+            <span>To</span>
+            <input id="settingMaxFret" type="number" min="0" max="24" step="1" />
+          </label>
+        </div>
+        <div class="preset-chips">
+          <button class="chip-btn" type="button" data-range="0,5">0–5</button>
+          <button class="chip-btn" type="button" data-range="0,12">0–12</button>
+          <button class="chip-btn" type="button" data-range="5,12">5–12</button>
+          <button class="chip-btn" type="button" data-range="12,24">12–24</button>
+          <button class="chip-btn" type="button" data-range="0,24">All (0–24)</button>
+        </div>
+      </div>
+
+      <!-- Active Strings -->
+      <div class="setting-group">
+        <span class="setting-label">Active Strings</span>
+        <div id="settingStrings" class="string-toggles"></div>
+      </div>
+
+      <!-- Accidental Mode -->
+      <div class="setting-group">
+        <label for="settingAccidentals" class="setting-label">Note Names &amp; Accidentals</label>
+        <select id="settingAccidentals" class="select-input">
+          <option value="both">Sharps &amp; Flats (C# / Db)</option>
+          <option value="sharps">Sharps Only (C#)</option>
+          <option value="flats">Flats Only (Db)</option>
+          <option value="natural">Natural Notes Only (A–G)</option>
+        </select>
+      </div>
+
+      <!-- Toggles -->
+      <div class="setting-group toggles-list">
+        <label class="toggle-row">
+          <span>Note Finder: specify exact string</span>
+          <input id="settingSpecifyString" type="checkbox" />
+        </label>
+
+        <label class="toggle-row">
+          <span>Left-handed fretboard</span>
+          <input id="settingLeftHanded" type="checkbox" />
+        </label>
+
+        <label class="toggle-row">
+          <span>Play guitar sound</span>
+          <input id="settingSound" type="checkbox" />
+        </label>
+
+        <label class="toggle-row">
+          <span>Auto-advance after correct answer</span>
+          <input id="settingAutoAdvance" type="checkbox" />
+        </label>
+      </div>
+    </div>
+
+    <div class="drawer-footer">
+      <button id="resetSettingsBtn" class="secondary-btn" type="button">Reset Defaults</button>
+      <button id="doneSettingsBtn" class="primary-btn" type="button">Done</button>
+    </div>
+  </aside>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

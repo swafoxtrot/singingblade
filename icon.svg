@@ -1,0 +1,154 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <defs>
+    
+    <radialGradient id="bgGrad" cx="50%" cy="50%" r="70%">
+      <stop offset="0%" stop-color="#0a0f1b" />
+      <stop offset="100%" stop-color="#05080e" />
+    </radialGradient>
+
+    
+    <linearGradient id="neckGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0b1122" />
+      <stop offset="25%" stop-color="#111a33" />
+      <stop offset="50%" stop-color="#0e162b" />
+      <stop offset="75%" stop-color="#142140" />
+      <stop offset="100%" stop-color="#080d1a" />
+    </linearGradient>
+
+    
+    <linearGradient id="glowBlue" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="50%" stop-color="#1d4ed8" />
+      <stop offset="100%" stop-color="#0284c7" />
+    </linearGradient>
+
+    
+    <radialGradient id="orangeGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="25%" stop-color="#ff7a00" />
+      <stop offset="60%" stop-color="#ff4500" />
+      <stop offset="100%" stop-color="#ff2200" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  
+  <rect width="512" height="512" fill="url(#bgGrad)" />
+
+  
+  <circle cx="256" cy="256" r="162" fill="#060a12" stroke="url(#glowBlue)" stroke-width="5" opacity="0.95" />
+  <circle cx="256" cy="256" r="156" fill="none" stroke="#38bdf8" stroke-width="1.5" opacity="0.4" />
+
+  
+  <g opacity="0.22" style="mix-blend-mode: screen;">
+    
+    <path d="M145,150 C125,170 120,200 135,230 C150,260 125,300 130,335 C135,370 160,360 160,360" fill="none" stroke="#ff5500" stroke-width="2.5" />
+    <path d="M152,145 C132,165 125,195 142,225 C158,255 130,295 138,330" fill="none" stroke="#1d4ed8" stroke-width="1.5" />
+    <path d="M162,135 C145,155 135,185 150,215 C165,245 138,285 145,320" fill="none" stroke="#38bdf8" stroke-width="1.5" />
+    
+    <path d="M360,150 C380,170 385,200 370,230 C355,260 380,300 375,335 C370,370 345,360 345,360" fill="none" stroke="#ff5500" stroke-width="2.5" />
+    <path d="M352,145 C372,165 378,195 362,225 C346,255 372,295 365,330" fill="none" stroke="#1d4ed8" stroke-width="1.5" />
+  </g>
+
+  
+  <g id="guitar-neck">
+    
+    <path d="M185,100 L327,100 L327,412 L185,412 Z" fill="url(#neckGrad)" />
+    
+    
+    <path d="M200,100 Q215,180 195,250 T220,350 T200,412" fill="none" stroke="#102045" stroke-width="2" opacity="0.6" />
+    <path d="M230,100 Q245,160 225,230 T240,330 T225,412" fill="none" stroke="#132454" stroke-width="1.5" opacity="0.5" />
+    <path d="M260,100 Q275,150 265,240 T270,340 T255,412" fill="none" stroke="#11214e" stroke-width="2" opacity="0.6" />
+    <path d="M295,100 Q280,170 300,240 T290,340 T305,412" fill="none" stroke="#101f4c" stroke-width="1.5" opacity="0.5" />
+    <path d="M315,100 Q310,190 320,260 T310,350 T318,412" fill="none" stroke="#122558" stroke-width="2" opacity="0.6" />
+
+    
+    
+    <line x1="185" y1="112" x2="327" y2="112" stroke="#ffffff" stroke-width="3" opacity="0.9" />
+    
+    <line x1="185" y1="172" x2="327" y2="172" stroke="#cbd5e1" stroke-width="2.5" />
+    <line x1="185" y1="171" x2="327" y2="171" stroke="#38bdf8" stroke-width="1" opacity="0.7" />
+    
+    <line x1="185" y1="234" x2="327" y2="234" stroke="#cbd5e1" stroke-width="2.5" />
+    <line x1="185" y1="233" x2="327" y2="233" stroke="#38bdf8" stroke-width="1" opacity="0.7" />
+    
+    <line x1="185" y1="298" x2="327" y2="298" stroke="#cbd5e1" stroke-width="2.5" />
+    <line x1="185" y1="297" x2="327" y2="297" stroke="#38bdf8" stroke-width="1" opacity="0.7" />
+    
+    <line x1="185" y1="364" x2="327" y2="364" stroke="#cbd5e1" stroke-width="2.5" />
+    <line x1="185" y1="363" x2="327" y2="363" stroke="#38bdf8" stroke-width="1" opacity="0.7" />
+    
+    <line x1="185" y1="412" x2="327" y2="412" stroke="#52627a" stroke-width="1.5" opacity="0.6" />
+
+    
+    <text x="166" y="152" fill="#ffffff" font-family="system-ui, sans-serif" font-size="16" font-weight="800" text-anchor="end">1</text>
+    <text x="166" y="214" fill="#ffffff" font-family="system-ui, sans-serif" font-size="16" font-weight="800" text-anchor="end">2</text>
+    <text x="166" y="278" fill="#ffffff" font-family="system-ui, sans-serif" font-size="16" font-weight="800" text-anchor="end">3</text>
+    <text x="166" y="342" fill="#ffffff" font-family="system-ui, sans-serif" font-size="16" font-weight="800" text-anchor="end">4</text>
+
+    
+    
+    <line x1="197" y1="100" x2="197" y2="412" stroke="#f1f5f9" stroke-width="3.5" opacity="0.95" />
+    
+    <line x1="221" y1="100" x2="221" y2="412" stroke="#e2e8f0" stroke-width="2.8" opacity="0.95" />
+    
+    <line x1="245" y1="100" x2="245" y2="412" stroke="#e2e8f0" stroke-width="2.2" opacity="0.95" />
+    
+    <line x1="269" y1="100" x2="269" y2="412" stroke="#e2e8f0" stroke-width="1.8" opacity="0.95" />
+    
+    <line x1="293" y1="100" x2="293" y2="412" stroke="#cbd5e1" stroke-width="1.5" opacity="0.9" />
+    
+    <line x1="316" y1="100" x2="316" y2="412" stroke="#94a3b8" stroke-width="1.2" opacity="0.85" />
+  </g>
+
+  
+  
+  <g id="psychedelic-target">
+    
+    <path d="M269,221 
+             C284,223 294,228 304,236 
+             C314,244 321,248 322,266 
+             C323,284 316,290 306,298 
+             C296,306 284,310 269,311 
+             C254,310 242,306 232,298 
+             C222,290 215,284 216,266 
+             C217,248 224,244 234,236 
+             C244,228 254,223 269,221 Z" fill="none" stroke="#ff4500" stroke-width="2" opacity="0.4" />
+
+    
+    <path d="M269,229 
+             C278,230 286,233 293,239 
+             C300,245 306,251 306,266 
+             C306,281 300,287 293,293 
+             C286,299 278,302 269,303 
+             C260,302 252,299 245,293 
+             C238,287 232,281 232,266 
+             C232,251 238,245 245,239 
+             C252,233 260,230 269,229 Z" fill="none" stroke="#ff5500" stroke-width="3" opacity="0.8" />
+
+    
+    <path d="M269,236 
+             C275,237 281,240 286,245 
+             C291,250 295,255 295,266 
+             C295,277 291,282 286,287 
+             C281,292 275,295 269,296 
+             C263,295 257,292 252,287 
+             C247,282 243,277 243,266 
+             C243,255 247,250 252,245 
+             C257,240 263,237 269,236 Z" fill="none" stroke="#00d2ff" stroke-width="2.5" />
+
+    
+    <circle cx="269" cy="266" r="18" fill="none" stroke="#ff8c00" stroke-width="3.5" />
+
+    
+    <circle cx="269" cy="266" r="12" fill="#ffffff" stroke="#ff4500" stroke-width="2.5" />
+    <circle cx="269" cy="266" r="5" fill="#ff7a00" />
+  </g>
+
+  
+  <g opacity="0.75">
+    <line x1="269" y1="210" x2="269" y2="224" stroke="#ff5500" stroke-width="2.5" />
+    <line x1="269" y1="308" x2="269" y2="322" stroke="#ff5500" stroke-width="2.5" />
+    <line x1="213" y1="266" x2="227" y2="266" stroke="#ff5500" stroke-width="2.5" />
+    <line x1="311" y1="266" x2="325" y2="266" stroke="#ff5500" stroke-width="2.5" />
+  </g>
+</svg>
