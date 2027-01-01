@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#12161f" />
-  <meta name="description" content="Personal guitar fretboard trainer for learning note positions." />
+  <meta name="theme-color" content="#142142" />
+  <meta name="description" content="Personal guitar fretboard trainer for learning note positions and intervals." />
   <title>Fretboard Trainer</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
@@ -51,18 +51,32 @@
 
       <div class="mode-cards">
         <button id="startIdentifyBtn" class="mode-card" type="button">
+          <span class="mode-card-tag">Notes</span>
           <span class="mode-card-title">Name That Note</span>
-          <span class="mode-card-desc">A fret lights up on the neck — tap the matching note name.</span>
+          <span class="mode-card-desc">A fret lights up — tap the matching note name.</span>
         </button>
 
         <button id="startFindBtn" class="mode-card" type="button">
+          <span class="mode-card-tag">Notes</span>
           <span class="mode-card-title">Note Finder</span>
-          <span class="mode-card-desc">A target note is named — tap its exact fret on the fretboard.</span>
+          <span class="mode-card-desc">A note is named — tap its exact fret on the neck.</span>
+        </button>
+
+        <button id="startIntervalIdentifyBtn" class="mode-card mode-card-interval" type="button">
+          <span class="mode-card-tag">Intervals</span>
+          <span class="mode-card-title">Identify Interval</span>
+          <span class="mode-card-desc">Root &amp; target light up — name the interval shape.</span>
+        </button>
+
+        <button id="startIntervalFindBtn" class="mode-card mode-card-interval" type="button">
+          <span class="mode-card-tag">Intervals</span>
+          <span class="mode-card-title">Interval Finder</span>
+          <span class="mode-card-desc">Root is shown — tap the target interval on the neck.</span>
         </button>
       </div>
 
       <button id="menuSettingsBtn" class="secondary-btn menu-settings-btn" type="button">
-        ⚙️ Customize Tuning, Strings &amp; Notes
+        ⚙️ Customize Tuning, Strings, Notes &amp; Intervals
       </button>
     </main>
 
@@ -75,7 +89,7 @@
           <p id="feedbackInline" class="feedback-inline" role="status" aria-live="polite"></p>
         </div>
         <div class="prompt-actions">
-          <button id="replaySoundBtn" class="action-btn" type="button" aria-label="Replay note sound" title="Replay note (R)">
+          <button id="replaySoundBtn" class="action-btn" type="button" aria-label="Replay sound" title="Replay sound (R)">
             ▶ Hear
           </button>
           <button id="nextBtn" class="action-btn" type="button" aria-label="Next question" title="Next (Space)">
@@ -84,17 +98,17 @@
         </div>
       </section>
 
-      <!-- Auto-Scaled Interactive SVG Fretboard (Fills All Remaining Space) -->
+      <!-- Auto-Scaled Interactive SVG Fretboard -->
       <section class="fretboard-card" aria-label="Interactive guitar fretboard">
-        <div class="fretboard-fit">
+        <div id="fretboardFit" class="fretboard-fit">
           <svg id="fretboardSvg" class="fretboard-svg" role="img" aria-label="Guitar fretboard"></svg>
         </div>
       </section>
 
-      <!-- Always-Visible Note Selector (Name That Note mode) -->
-      <section id="answerKeypad" class="answer-keypad natural-only" aria-label="Note answer buttons"></section>
+      <!-- Always-Visible Answer Selector (Name That Note & Identify Interval) -->
+      <section id="answerKeypad" class="answer-keypad natural-only" aria-label="Answer buttons"></section>
 
-      <!-- Slim Helper Hint (Note Finder mode) -->
+      <!-- Slim Helper Hint (Note Finder & Interval Finder) -->
       <p id="finderHint" class="finder-hint hidden">
         Tap the matching fret on the fretboard above.
       </p>
@@ -139,15 +153,31 @@
         <div id="settingStrings" class="string-toggles"></div>
       </div>
 
-      <!-- Accidental Mode -->
+      <!-- Note Drill Settings -->
       <div class="setting-group">
-        <label for="settingAccidentals" class="setting-label">Note Names &amp; Accidentals</label>
+        <label for="settingAccidentals" class="setting-label">Note Drills: Accidentals</label>
         <select id="settingAccidentals" class="select-input">
           <option value="natural">Natural Notes Only (A–G)</option>
           <option value="both">Sharps &amp; Flats (C# / Db)</option>
           <option value="sharps">Sharps Only (C#)</option>
           <option value="flats">Flats Only (Db)</option>
         </select>
+      </div>
+
+      <!-- Interval Drill Settings -->
+      <div class="setting-group">
+        <label for="settingIntervalDirection" class="setting-label">Interval Drills: Direction</label>
+        <select id="settingIntervalDirection" class="select-input">
+          <option value="asc">Ascending (Root → Higher)</option>
+          <option value="desc">Descending (Root → Lower)</option>
+          <option value="both">Both Directions</option>
+        </select>
+      </div>
+
+      <div class="setting-group">
+        <span class="setting-label">Interval Drills: Active Intervals</span>
+        <div id="intervalPresetChips" class="preset-chips"></div>
+        <div id="settingIntervals" class="interval-toggles"></div>
       </div>
 
       <!-- Toggles -->

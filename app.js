@@ -1,7 +1,13 @@
 import {
+  INTERVALS,
+  INTERVAL_PRESETS,
   TUNINGS,
+  buildIntervalQuestionMap,
   buildQuestionPool,
+  formatMidiNote,
   formatPitchClass,
+  getIntervalBySemitones,
+  getIntervalChoices,
   getNoteChoices,
   getStringInfo,
   midiToFreq,
@@ -9,12 +15,12 @@ import {
 } from './theory.js';
 
 // =========================================================
-// DEFAULT SETTINGS — Bumped to v2 so new defaults take effect
+// DEFAULT SETTINGS
 // =========================================================
 const STORAGE_KEY = 'fretboard_trainer_v2_settings';
 
 const DEFAULT_SETTINGS = {
-  mode: 'identify',          // 'identify' (Name That Note) | 'find' (Note Finder)
+  mode: 'identify',          // 'identify' | 'find' | 'intervalIdentify' | 'intervalFind'
   tuning: 'standard',
   // Horizontal / Desktop range (strictly 0–12)
   minFret: 0,
@@ -23,21 +29,31 @@ const DEFAULT_SETTINGS = {
   verticalMinFret: 0,
   verticalMaxFret: 5,
   activeStrings: [0, 1, 2, 3, 4, 5],
-  accidentalMode: 'natural', // Default: Natural Notes Only in both modes
+  accidentalMode: 'natural', // Default: Natural Notes Only in note modes
+  intervalDirection: 'asc',  // 'asc' | 'desc' | 'both'
+  activeIntervals: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
   specifyString: true,
   leftHanded: false,
   soundEnabled: true,
   autoAdvance: true,
-  autoAdvanceMs: 900,
+  autoAdvanceMs: 950,
 };
 
+const VALID_MODES = ['identify', 'find', 'intervalIdentify', 'intervalFind'];
+
 // =========================================================
-// ORIENTATION & ACTIVE FRET RANGE DETECTION
-// Portrait phone (H > W and W <= 900): Vertical board, frets 0–5
-// Landscape phone or Desktop browser:  Horizontal board, frets 0–12
+// VIEWPORT HEIGHT SYNC & ORIENTATION DETECTION
+// Fixes Firefox Android landscape toolbar clipping
 // =========================================================
+function syncViewportHeight() {
+  const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  document.documentElement.style.setProperty('--app-h', `${Math.floor(h)}px`);
+}
+
 function isVerticalLayout() {
-  return window.innerHeight > window.innerWidth && window.innerWidth <= 900;
+  const w = window.visualViewport ? window.visualViewport.width : window.innerWidth;
+  const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  return h > w && w <= 900;
 }
 
 function getActiveFretRange() {
@@ -64,6 +80,7 @@ class GuitarSynth {
   constructor() {
     this.ctx = null;
     this.bufferCache = new Map();
+    this.pendingTimers = [];
   }
 
   ensureContext() {
@@ -76,6 +93,12 @@ class GuitarSynth {
       this.ctx.resume().catch(() => {});
     }
     return this.ctx;
+  }
+
+  stopPending() {
+    while (this.pendingTimers.length > 0) {
+      clearTimeout(this.pendingTimers.pop());
+    }
   }
 
   getPluckBuffer(ctx, midi) {
@@ -138,7 +161,7 @@ class GuitarSynth {
     return buffer;
   }
 
-  playMidi(midi) {
+  playMidi(midi, volume = 0.65) {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
@@ -151,12 +174,21 @@ class GuitarSynth {
     tone.frequency.setValueAtTime(3600, now);
 
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.65, now);
+    gain.gain.setValueAtTime(volume, now);
 
     src.connect(tone);
     tone.connect(gain);
     gain.connect(ctx.destination);
     src.start(now);
+  }
+
+  playInterval(rootMidi, targetMidi, delayMs = 360) {
+    this.stopPending();
+    this.playMidi(rootMidi, 0.58);
+    const id = setTimeout(() => {
+      this.playMidi(targetMidi, 0.58);
+    }, delayMs);
+    this.pendingTimers.push(id);
   }
 }
 
@@ -173,6 +205,8 @@ let questionFailedOnce = false;
 let isLocked = false;
 let autoAdvanceTimer = null;
 let activeMarkers = [];
+let activeConnector = null; // { from: { stringIndex, fret }, to: { stringIndex, fret }, color }
+let lastViewBox = { w: 800, h: 200 };
 
 // =========================================================
 // DOM REFERENCES
@@ -192,6 +226,8 @@ const el = {
   menuEnvBadge: document.getElementById('menuEnvBadge'),
   startIdentifyBtn: document.getElementById('startIdentifyBtn'),
   startFindBtn: document.getElementById('startFindBtn'),
+  startIntervalIdentifyBtn: document.getElementById('startIntervalIdentifyBtn'),
+  startIntervalFindBtn: document.getElementById('startIntervalFindBtn'),
   menuSettingsBtn: document.getElementById('menuSettingsBtn'),
 
   drillView: document.getElementById('drillView'),
@@ -199,6 +235,7 @@ const el = {
   feedbackInline: document.getElementById('feedbackInline'),
   replaySoundBtn: document.getElementById('replaySoundBtn'),
   nextBtn: document.getElementById('nextBtn'),
+  fretboardFit: document.getElementById('fretboardFit'),
   fretboardSvg: document.getElementById('fretboardSvg'),
   answerKeypad: document.getElementById('answerKeypad'),
   finderHint: document.getElementById('finderHint'),
@@ -215,6 +252,9 @@ const el = {
   rangePresetChips: document.getElementById('rangePresetChips'),
   settingStrings: document.getElementById('settingStrings'),
   settingAccidentals: document.getElementById('settingAccidentals'),
+  settingIntervalDirection: document.getElementById('settingIntervalDirection'),
+  intervalPresetChips: document.getElementById('intervalPresetChips'),
+  settingIntervals: document.getElementById('settingIntervals'),
   settingSpecifyString: document.getElementById('settingSpecifyString'),
   settingLeftHanded: document.getElementById('settingLeftHanded'),
   settingSound: document.getElementById('settingSound'),
@@ -244,12 +284,10 @@ function sanitizeSettings(s) {
   if (!TUNINGS[s.tuning]) s.tuning = DEFAULT_SETTINGS.tuning;
   const totalStrings = TUNINGS[s.tuning].midis.length;
 
-  // Horizontal range strictly 0–12
   s.minFret = clampInt(s.minFret, 0, 12, 0);
   s.maxFret = clampInt(s.maxFret, 0, 12, 12);
   if (s.minFret > s.maxFret) [s.minFret, s.maxFret] = [s.maxFret, s.minFret];
 
-  // Vertical range strictly 0–5
   s.verticalMinFret = clampInt(s.verticalMinFret, 0, 5, 0);
   s.verticalMaxFret = clampInt(s.verticalMaxFret, 0, 5, 5);
   if (s.verticalMinFret > s.verticalMaxFret) {
@@ -263,9 +301,19 @@ function sanitizeSettings(s) {
     ? validStrings
     : Array.from({ length: totalStrings }, (_, i) => i);
 
-  if (!['identify', 'find'].includes(s.mode)) s.mode = 'identify';
+  const validIntervals = Array.isArray(s.activeIntervals)
+    ? [...new Set(s.activeIntervals.filter((n) => Number.isInteger(n) && n >= 1 && n <= 12))].sort((a, b) => a - b)
+    : [];
+  s.activeIntervals = validIntervals.length > 0
+    ? validIntervals
+    : [...DEFAULT_SETTINGS.activeIntervals];
+
+  if (!VALID_MODES.includes(s.mode)) s.mode = 'identify';
   if (!['natural', 'both', 'sharps', 'flats'].includes(s.accidentalMode)) {
     s.accidentalMode = 'natural';
+  }
+  if (!['asc', 'desc', 'both'].includes(s.intervalDirection)) {
+    s.intervalDirection = 'asc';
   }
   return s;
 }
@@ -295,6 +343,7 @@ function updateMenuEnvBadge() {
 
 function showMenu() {
   clearAutoAdvance();
+  synth.stopPending();
   currentView = 'menu';
   el.menuView.classList.remove('hidden');
   el.drillView.classList.add('hidden');
@@ -319,6 +368,24 @@ function startMode(mode) {
 
   renderAnswerKeypad();
   pickNextQuestion();
+  requestAnimationFrame(fitFretboardSvg);
+}
+
+// =========================================================
+// PIXEL-EXACT SVG FITTING (Fixes Landscape Clipping)
+// =========================================================
+function fitFretboardSvg() {
+  if (currentView !== 'drill') return;
+  const rect = el.fretboardFit.getBoundingClientRect();
+  if (rect.width < 12 || rect.height < 12) return;
+
+  const { w: vbW, h: vbH } = lastViewBox;
+  const scale = Math.min(rect.width / vbW, rect.height / vbH);
+  const drawW = Math.max(1, Math.floor(vbW * scale));
+  const drawH = Math.max(1, Math.floor(vbH * scale));
+
+  el.fretboardSvg.style.width = `${drawW}px`;
+  el.fretboardSvg.style.height = `${drawH}px`;
 }
 
 // =========================================================
@@ -337,6 +404,44 @@ function svgEl(tag, attrs = {}, text = null) {
   return node;
 }
 
+function appendSvgDefs(svg, isVertical) {
+  const defs = svgEl('defs');
+
+  const grad = svgEl('linearGradient', {
+    id: isVertical ? 'woodGradV' : 'woodGradH',
+    x1: '0',
+    y1: '0',
+    x2: isVertical ? '1' : '0',
+    y2: isVertical ? '0' : '1',
+  });
+  grad.append(
+    svgEl('stop', { offset: '0%', 'stop-color': 'var(--wood-top)' }),
+    svgEl('stop', { offset: '100%', 'stop-color': 'var(--wood-bottom)' })
+  );
+  defs.append(grad);
+
+  // Subtle drop shadow for SVG fretboard labels
+  const filter = svgEl('filter', {
+    id: 'svgTextShadow',
+    x: '-25%',
+    y: '-25%',
+    width: '150%',
+    height: '150%',
+  });
+  filter.append(
+    svgEl('feDropShadow', {
+      dx: '0',
+      dy: '1',
+      stdDeviation: '1',
+      'flood-color': '#050814',
+      'flood-opacity': '0.82',
+    })
+  );
+  defs.append(filter);
+
+  svg.append(defs);
+}
+
 function renderFretboard() {
   const range = getActiveFretRange();
   if (range.vertical) {
@@ -344,6 +449,7 @@ function renderFretboard() {
   } else {
     renderHorizontalFretboard(range.minFret, range.maxFret);
   }
+  fitFretboardSvg();
 }
 
 function renderVerticalFretboard(minFret, maxFret) {
@@ -356,11 +462,11 @@ function renderVerticalFretboard(minFret, maxFret) {
   for (let f = minFret; f <= maxFret; f++) frets.push(f);
 
   const LEFT_GUTTER = 44;
-  const RIGHT_PAD = 14;
-  const TOP_GUTTER = 28;
-  const BOTTOM_PAD = 14;
+  const RIGHT_PAD = 12;
+  const TOP_GUTTER = 26;
+  const BOTTOM_PAD = 12;
   const STRING_GAP = 54;
-  const FRET_H = 68;
+  const FRET_H = 66;
 
   const neckW = totalStrings * STRING_GAP;
   const neckH = frets.length * FRET_H;
@@ -369,19 +475,10 @@ function renderVerticalFretboard(minFret, maxFret) {
   const boardLeft = LEFT_GUTTER;
   const boardTop = TOP_GUTTER;
 
+  lastViewBox = { w: totalW, h: totalH };
   svg.setAttribute('viewBox', `0 0 ${totalW} ${totalH}`);
   svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-  svg.removeAttribute('width');
-  svg.removeAttribute('height');
-
-  const defs = svgEl('defs');
-  const grad = svgEl('linearGradient', { id: 'woodGradV', x1: '0', y1: '0', x2: '1', y2: '0' });
-  grad.append(
-    svgEl('stop', { offset: '0%', 'stop-color': 'var(--wood-top)' }),
-    svgEl('stop', { offset: '100%', 'stop-color': 'var(--wood-bottom)' })
-  );
-  defs.append(grad);
-  svg.append(defs);
+  appendSvgDefs(svg, true);
 
   const stringCol = (s) => (settings.leftHanded ? totalStrings - 1 - s : s);
   const stringX = (s) => boardLeft + (stringCol(s) + 0.5) * STRING_GAP;
@@ -391,7 +488,7 @@ function renderVerticalFretboard(minFret, maxFret) {
     return { y, cy: y + FRET_H / 2, bottom: y + FRET_H };
   };
 
-  // Wood background (excludes open-string row 0)
+  // Wood neck (excludes open-string row 0)
   const hasOpen = minFret === 0;
   if (frets.length > (hasOpen ? 1 : 0)) {
     const woodTop = hasOpen ? boardTop + FRET_H : boardTop;
@@ -404,29 +501,21 @@ function renderVerticalFretboard(minFret, maxFret) {
         height: woodH,
         rx: 5,
         fill: 'url(#woodGradV)',
-        stroke: '#160d08',
+        stroke: '#160d0b',
         'stroke-width': 1.5,
       })
     );
   }
 
-  // Fret inlays (3rd & 5th frets)
+  // Fret inlays (3rd & 5th)
   for (const fret of frets) {
     if (fret === 0) continue;
     const { cy } = fretRow(fret);
     if (SINGLE_INLAYS.has(fret)) {
-      svg.append(
-        svgEl('circle', {
-          cx: boardLeft + neckW / 2,
-          cy,
-          r: 8,
-          fill: 'var(--inlay-color)',
-        })
-      );
+      svg.append(svgEl('circle', { cx: boardLeft + neckW / 2, cy, r: 8, fill: 'var(--inlay-color)' }));
     }
   }
 
-  // Horizontal nut & fret wires
   if (!hasOpen) {
     svg.append(
       svgEl('line', {
@@ -441,6 +530,7 @@ function renderVerticalFretboard(minFret, maxFret) {
     );
   }
 
+  // Nut & fret wires
   for (const fret of frets) {
     const { bottom } = fretRow(fret);
     if (fret === 0) {
@@ -462,13 +552,13 @@ function renderVerticalFretboard(minFret, maxFret) {
           x2: boardLeft + neckW,
           y2: bottom,
           stroke: 'var(--fret-wire)',
-          'stroke-width': 2.5,
+          'stroke-width': 2.4,
         })
       );
     }
   }
 
-  // Vertical strings & top string labels
+  // Vertical strings & string labels
   const activeSet = new Set(settings.activeStrings);
   for (let s = 0; s < totalStrings; s++) {
     const x = stringX(s);
@@ -484,7 +574,7 @@ function renderVerticalFretboard(minFret, maxFret) {
         y2: boardTop + neckH,
         stroke: 'var(--string-color)',
         'stroke-width': thickness.toFixed(2),
-        opacity: isActive ? 0.92 : 0.24,
+        opacity: isActive ? 0.9 : 0.22,
       })
     );
 
@@ -493,12 +583,13 @@ function renderVerticalFretboard(minFret, maxFret) {
         'text',
         {
           x,
-          y: TOP_GUTTER - 9,
+          y: TOP_GUTTER - 8,
           'text-anchor': 'middle',
-          fill: isActive ? 'var(--text)' : 'var(--text-muted)',
+          fill: isActive ? 'var(--accent)' : 'var(--text-muted)',
           opacity: isActive ? 1 : 0.4,
           'font-size': '15',
           'font-weight': '800',
+          filter: 'url(#svgTextShadow)',
         },
         info.shortLabel
       )
@@ -513,19 +604,20 @@ function renderVerticalFretboard(minFret, maxFret) {
       svgEl(
         'text',
         {
-          x: LEFT_GUTTER - 10,
+          x: LEFT_GUTTER - 9,
           y: cy + 5,
           'text-anchor': 'end',
-          fill: isAccentFret ? 'var(--text)' : 'var(--text-muted)',
+          fill: isAccentFret ? 'var(--secondary)' : 'var(--text-muted)',
           'font-size': fret === 0 ? '12' : '14',
           'font-weight': isAccentFret ? '800' : '600',
+          filter: 'url(#svgTextShadow)',
         },
         fret === 0 ? 'Open' : String(fret)
       )
     );
   }
 
-  // Full-cell interactive tap targets
+  // Tap targets
   for (let s = 0; s < totalStrings; s++) {
     const cellX = boardLeft + stringCol(s) * STRING_GAP;
     for (const fret of frets) {
@@ -542,7 +634,31 @@ function renderVerticalFretboard(minFret, maxFret) {
     }
   }
 
-  // Note markers
+  // Interval shape connector line
+  if (
+    activeConnector &&
+    activeConnector.from.fret >= minFret &&
+    activeConnector.from.fret <= maxFret &&
+    activeConnector.to.fret >= minFret &&
+    activeConnector.to.fret <= maxFret
+  ) {
+    svg.append(
+      svgEl('line', {
+        x1: stringX(activeConnector.from.stringIndex),
+        y1: fretRow(activeConnector.from.fret).cy,
+        x2: stringX(activeConnector.to.stringIndex),
+        y2: fretRow(activeConnector.to.fret).cy,
+        stroke: activeConnector.color || '#CC7044',
+        'stroke-width': 4,
+        'stroke-dasharray': '7 5',
+        'stroke-linecap': 'round',
+        opacity: 0.9,
+        style: 'pointer-events: none;',
+      })
+    );
+  }
+
+  // Note / interval markers
   for (const marker of activeMarkers) {
     if (marker.fret < minFret || marker.fret > maxFret) continue;
     const cx = stringX(marker.stringIndex);
@@ -560,12 +676,13 @@ function renderHorizontalFretboard(minFret, maxFret) {
   const frets = [];
   for (let f = minFret; f <= maxFret; f++) frets.push(f);
 
-  const FRET_W = 62;
-  const GUTTER_W = 38;
-  const END_PAD = 14;
-  const TOP_PAD = 18;
-  const BOTTOM_PAD = 26;
-  const STRING_GAP = 40;
+  // Sleek horizontal aspect ratio (~4.06:1) so all 6 strings fit comfortably in phone landscape
+  const FRET_W = 58;
+  const GUTTER_W = 34;
+  const END_PAD = 12;
+  const TOP_PAD = 15;
+  const BOTTOM_PAD = 23;
+  const STRING_GAP = 32;
 
   const neckH = (totalStrings - 1) * STRING_GAP;
   const neckW = frets.length * FRET_W;
@@ -573,22 +690,13 @@ function renderHorizontalFretboard(minFret, maxFret) {
   const totalH = TOP_PAD + neckH + BOTTOM_PAD;
 
   const boardLeft = settings.leftHanded ? END_PAD : GUTTER_W;
-  const boardTop = TOP_PAD - 14;
-  const boardH = neckH + 28;
+  const boardTop = TOP_PAD - 11;
+  const boardH = neckH + 22;
 
+  lastViewBox = { w: totalW, h: totalH };
   svg.setAttribute('viewBox', `0 0 ${totalW} ${totalH}`);
   svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-  svg.removeAttribute('width');
-  svg.removeAttribute('height');
-
-  const defs = svgEl('defs');
-  const grad = svgEl('linearGradient', { id: 'woodGradH', x1: '0', y1: '0', x2: '0', y2: '1' });
-  grad.append(
-    svgEl('stop', { offset: '0%', 'stop-color': 'var(--wood-top)' }),
-    svgEl('stop', { offset: '100%', 'stop-color': 'var(--wood-bottom)' })
-  );
-  defs.append(grad);
-  svg.append(defs);
+  appendSvgDefs(svg, false);
 
   const fretSlot = (fret) => {
     const idx = fret - minFret;
@@ -599,7 +707,7 @@ function renderHorizontalFretboard(minFret, maxFret) {
 
   const stringY = (s) => TOP_PAD + (totalStrings - 1 - s) * STRING_GAP;
 
-  // Wood background
+  // Wood neck
   const hasOpen = minFret === 0;
   if (frets.length > (hasOpen ? 1 : 0)) {
     const woodStartX = hasOpen
@@ -614,7 +722,7 @@ function renderHorizontalFretboard(minFret, maxFret) {
         height: boardH,
         rx: 4,
         fill: 'url(#woodGradH)',
-        stroke: '#160d08',
+        stroke: '#160d0b',
         'stroke-width': 1.5,
       })
     );
@@ -625,10 +733,10 @@ function renderHorizontalFretboard(minFret, maxFret) {
     if (fret === 0) continue;
     const { cx } = fretSlot(fret);
     if (SINGLE_INLAYS.has(fret)) {
-      svg.append(svgEl('circle', { cx, cy: TOP_PAD + neckH / 2, r: 6.5, fill: 'var(--inlay-color)' }));
+      svg.append(svgEl('circle', { cx, cy: TOP_PAD + neckH / 2, r: 5.5, fill: 'var(--inlay-color)' }));
     } else if (DOUBLE_INLAYS.has(fret)) {
-      svg.append(svgEl('circle', { cx, cy: TOP_PAD + neckH * 0.25, r: 6, fill: 'var(--inlay-color)' }));
-      svg.append(svgEl('circle', { cx, cy: TOP_PAD + neckH * 0.75, r: 6, fill: 'var(--inlay-color)' }));
+      svg.append(svgEl('circle', { cx, cy: TOP_PAD + neckH * 0.25, r: 5, fill: 'var(--inlay-color)' }));
+      svg.append(svgEl('circle', { cx, cy: TOP_PAD + neckH * 0.75, r: 5, fill: 'var(--inlay-color)' }));
     }
   }
 
@@ -656,7 +764,7 @@ function renderHorizontalFretboard(minFret, maxFret) {
           x2: wireX,
           y2: boardTop + boardH,
           stroke: 'var(--fret-wire)',
-          'stroke-width': 2.5,
+          'stroke-width': 2.2,
         })
       );
     }
@@ -677,14 +785,14 @@ function renderHorizontalFretboard(minFret, maxFret) {
     );
   }
 
-  // Strings & edge labels
+  // Strings & edge string labels
   const activeSet = new Set(settings.activeStrings);
-  const labelX = settings.leftHanded ? boardLeft + neckW + 20 : GUTTER_W - 20;
+  const labelX = settings.leftHanded ? boardLeft + neckW + 17 : GUTTER_W - 17;
 
   for (let s = 0; s < totalStrings; s++) {
     const y = stringY(s);
     const isActive = activeSet.has(s);
-    const thickness = 1.4 + ((totalStrings - 1 - s) / Math.max(1, totalStrings - 1)) * 2.2;
+    const thickness = 1.3 + ((totalStrings - 1 - s) / Math.max(1, totalStrings - 1)) * 2.1;
     const info = getStringInfo(tuning.midis, s, settings.accidentalMode);
 
     svg.append(
@@ -695,7 +803,7 @@ function renderHorizontalFretboard(minFret, maxFret) {
         y2: y,
         stroke: 'var(--string-color)',
         'stroke-width': thickness.toFixed(2),
-        opacity: isActive ? 0.92 : 0.24,
+        opacity: isActive ? 0.9 : 0.22,
       })
     );
 
@@ -704,12 +812,13 @@ function renderHorizontalFretboard(minFret, maxFret) {
         'text',
         {
           x: labelX,
-          y: y + 5,
+          y: y + 4.5,
           'text-anchor': 'middle',
-          fill: isActive ? 'var(--text)' : 'var(--text-muted)',
+          fill: isActive ? 'var(--accent)' : 'var(--text-muted)',
           opacity: isActive ? 1 : 0.4,
-          'font-size': '14',
+          'font-size': '13',
           'font-weight': '800',
+          filter: 'url(#svgTextShadow)',
         },
         info.shortLabel
       )
@@ -725,11 +834,12 @@ function renderHorizontalFretboard(minFret, maxFret) {
         'text',
         {
           x: cx,
-          y: TOP_PAD + neckH + 22,
+          y: TOP_PAD + neckH + 19,
           'text-anchor': 'middle',
-          fill: isMarkerFret ? 'var(--text)' : 'var(--text-muted)',
-          'font-size': '12',
-          'font-weight': isMarkerFret ? '800' : '500',
+          fill: isMarkerFret ? 'var(--secondary)' : 'var(--text-muted)',
+          'font-size': '11.5',
+          'font-weight': isMarkerFret ? '800' : '600',
+          filter: 'url(#svgTextShadow)',
         },
         fret === 0 ? 'Open' : String(fret)
       )
@@ -753,12 +863,36 @@ function renderHorizontalFretboard(minFret, maxFret) {
     }
   }
 
-  // Note markers
+  // Interval shape connector line
+  if (
+    activeConnector &&
+    activeConnector.from.fret >= minFret &&
+    activeConnector.from.fret <= maxFret &&
+    activeConnector.to.fret >= minFret &&
+    activeConnector.to.fret <= maxFret
+  ) {
+    svg.append(
+      svgEl('line', {
+        x1: fretSlot(activeConnector.from.fret).cx,
+        y1: stringY(activeConnector.from.stringIndex),
+        x2: fretSlot(activeConnector.to.fret).cx,
+        y2: stringY(activeConnector.to.stringIndex),
+        stroke: activeConnector.color || '#CC7044',
+        'stroke-width': 3.5,
+        'stroke-dasharray': '6 4',
+        'stroke-linecap': 'round',
+        opacity: 0.92,
+        style: 'pointer-events: none;',
+      })
+    );
+  }
+
+  // Markers
   for (const marker of activeMarkers) {
     if (marker.fret < minFret || marker.fret > maxFret) continue;
     const { cx } = fretSlot(marker.fret);
     const cy = stringY(marker.stringIndex);
-    appendMarkerCircle(svg, cx, cy, 15.5, marker);
+    appendMarkerCircle(svg, cx, cy, 13.5, marker);
   }
 }
 
@@ -770,11 +904,13 @@ function appendMarkerCircle(svg, cx, cy, radius, marker) {
       cy,
       r: radius,
       fill: marker.color,
-      stroke: '#0b0f16',
-      'stroke-width': 2.5,
+      stroke: marker.stroke || '#0c1322',
+      'stroke-width': 2.4,
     })
   );
-  const fontSize = marker.label.length > 3 ? (radius > 16 ? 11 : 9.5) : (radius > 16 ? 15 : 13);
+
+  const label = String(marker.label);
+  const fontSize = label.length > 3 ? (radius > 15 ? 10.5 : 8.5) : (radius > 15 ? 14.5 : 11.5);
   g.append(
     svgEl(
       'text',
@@ -782,18 +918,18 @@ function appendMarkerCircle(svg, cx, cy, radius, marker) {
         x: cx,
         y: cy + fontSize * 0.35,
         'text-anchor': 'middle',
-        fill: '#06131c',
+        fill: marker.textColor || '#0c1322',
         'font-size': String(fontSize),
-        'font-weight': '800',
+        'font-weight': '900',
       },
-      marker.label
+      label
     )
   );
   svg.append(g);
 }
 
 // =========================================================
-// QUIZ ENGINE
+// QUIZ ENGINE (NOTES + INTERVALS)
 // =========================================================
 function clearAutoAdvance() {
   if (autoAdvanceTimer !== null) {
@@ -817,49 +953,77 @@ function updateStatsUI() {
 function renderAnswerKeypad() {
   const container = el.answerKeypad;
   container.innerHTML = '';
+  container.classList.remove('natural-only', 'chromatic', 'intervals-grid');
 
-  if (settings.mode !== 'identify') {
+  if (settings.mode === 'find' || settings.mode === 'intervalFind') {
     container.classList.add('hidden');
     el.finderHint.classList.remove('hidden');
+    el.finderHint.textContent = settings.mode === 'intervalFind'
+      ? 'Gold R = Root. Tap any active fret that forms the target interval.'
+      : 'Tap the matching fret on the fretboard above.';
+    requestAnimationFrame(fitFretboardSvg);
     return;
   }
 
   container.classList.remove('hidden');
   el.finderHint.classList.add('hidden');
 
-  const isNatural = settings.accidentalMode === 'natural';
-  container.classList.toggle('natural-only', isNatural);
-  container.classList.toggle('chromatic', !isNatural);
+  if (settings.mode === 'identify') {
+    const isNatural = settings.accidentalMode === 'natural';
+    container.classList.add(isNatural ? 'natural-only' : 'chromatic');
 
-  const choices = getNoteChoices(settings.accidentalMode);
-  for (const choice of choices) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `note-btn${choice.isAccidental ? ' accidental' : ' natural'}`;
-    btn.dataset.pc = String(choice.pitchClass);
+    const choices = getNoteChoices(settings.accidentalMode);
+    for (const choice of choices) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `note-btn${choice.isAccidental ? ' accidental' : ' natural'}`;
+      btn.dataset.pc = String(choice.pitchClass);
 
-    if (choice.label.includes('/')) {
-      const [sharpPart, flatPart] = choice.label.split('/');
-      const top = document.createElement('span');
-      top.textContent = sharpPart;
-      const bot = document.createElement('span');
-      bot.className = 'acc-bot';
-      bot.textContent = flatPart;
-      btn.append(top, bot);
-    } else {
-      btn.textContent = choice.label;
+      if (choice.label.includes('/')) {
+        const [sharpPart, flatPart] = choice.label.split('/');
+        const top = document.createElement('span');
+        top.textContent = sharpPart;
+        const bot = document.createElement('span');
+        bot.className = 'acc-bot';
+        bot.textContent = flatPart;
+        btn.append(top, bot);
+      } else {
+        btn.textContent = choice.label;
+      }
+
+      btn.addEventListener('click', () => handleNoteGuess(choice.pitchClass, btn));
+      container.append(btn);
     }
+  } else if (settings.mode === 'intervalIdentify') {
+    container.classList.add('intervals-grid');
+    const choices = getIntervalChoices(settings.activeIntervals);
+    const portraitCols = choices.length <= 6 ? choices.length : Math.ceil(choices.length / 2);
+    container.style.setProperty('--interval-cols-portrait', String(portraitCols));
+    container.style.setProperty('--interval-cols-wide', String(choices.length));
 
-    btn.addEventListener('click', () => handleNoteGuess(choice.pitchClass, btn));
-    container.append(btn);
+    const perfectSet = new Set([5, 7, 12]);
+    for (const item of choices) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `note-btn interval-key${perfectSet.has(item.semitones) ? ' perfect-key' : ''}`;
+      btn.dataset.semitones = String(item.semitones);
+      btn.title = item.name;
+      btn.textContent = item.short;
+      btn.addEventListener('click', () => handleIntervalGuess(item.semitones, btn));
+      container.append(btn);
+    }
   }
+
+  requestAnimationFrame(fitFretboardSvg);
 }
 
 function pickNextQuestion() {
   clearAutoAdvance();
+  synth.stopPending();
   isLocked = false;
   questionFailedOnce = false;
   activeMarkers = [];
+  activeConnector = null;
   setFeedback('');
 
   el.answerKeypad.querySelectorAll('.note-btn').forEach((b) => {
@@ -867,12 +1031,21 @@ function pickNextQuestion() {
   });
 
   const activeRange = getActiveFretRange();
-  const pool = buildQuestionPool({
+  const rangedSettings = {
     ...settings,
     minFret: activeRange.minFret,
     maxFret: activeRange.maxFret,
-  });
+  };
 
+  if (settings.mode === 'identify' || settings.mode === 'find') {
+    pickNoteQuestion(rangedSettings);
+  } else {
+    pickIntervalQuestion(rangedSettings);
+  }
+}
+
+function pickNoteQuestion(rangedSettings) {
+  const pool = buildQuestionPool(rangedSettings);
   if (pool.length === 0) {
     currentQuestion = null;
     el.promptTarget.textContent = 'No matching notes in range';
@@ -886,10 +1059,12 @@ function pickNextQuestion() {
     for (let tries = 0; tries < 10; tries++) {
       const sameIdentify =
         settings.mode === 'identify' &&
+        currentQuestion.type === 'identify' &&
         candidate.stringIndex === currentQuestion.stringIndex &&
         candidate.fret === currentQuestion.fret;
       const sameFind =
         settings.mode === 'find' &&
+        currentQuestion.type === 'find' &&
         candidate.pitchClass === currentQuestion.targetPitchClass &&
         (!settings.specifyString || candidate.stringIndex === currentQuestion.targetStringIndex);
 
@@ -916,7 +1091,7 @@ function pickNextQuestion() {
       {
         stringIndex: candidate.stringIndex,
         fret: candidate.fret,
-        color: '#38bdf8',
+        color: '#D8EEEE',
         label: '?',
       },
     ];
@@ -944,6 +1119,105 @@ function pickNextQuestion() {
   }
 }
 
+function pickIntervalQuestion(rangedSettings) {
+  const poolMap = buildIntervalQuestionMap(rangedSettings);
+  const availableSemitones = [...poolMap.keys()];
+
+  if (availableSemitones.length === 0) {
+    currentQuestion = null;
+    el.promptTarget.textContent = 'No playable intervals in current range';
+    setFeedback('Enable more strings, frets, or intervals in ⚙️ Settings');
+    renderFretboard();
+    return;
+  }
+
+  // Pick interval uniformly first, then a random playable voicing for that interval
+  let chosenSemitones = availableSemitones[Math.floor(Math.random() * availableSemitones.length)];
+  if (availableSemitones.length > 1 && currentQuestion?.semitones === chosenSemitones) {
+    const others = availableSemitones.filter((s) => s !== currentQuestion.semitones);
+    chosenSemitones = others[Math.floor(Math.random() * others.length)];
+  }
+
+  const pairs = poolMap.get(chosenSemitones);
+  let pair = pairs[Math.floor(Math.random() * pairs.length)];
+  if (pairs.length > 1 && currentQuestion?.root) {
+    for (let tries = 0; tries < 8; tries++) {
+      const sameRoot =
+        pair.root.stringIndex === currentQuestion.root.stringIndex &&
+        pair.root.fret === currentQuestion.root.fret;
+      if (!sameRoot) break;
+      pair = pairs[Math.floor(Math.random() * pairs.length)];
+    }
+  }
+
+  const intervalDef = getIntervalBySemitones(pair.semitones);
+  const dirWord = pair.direction === 'asc' ? 'above' : 'below';
+  const dirTag = pair.direction === 'asc' ? 'Ascending' : 'Descending';
+
+  if (settings.mode === 'intervalIdentify') {
+    currentQuestion = {
+      type: 'intervalIdentify',
+      root: pair.root,
+      target: pair.target,
+      semitones: pair.semitones,
+      signedSemitones: pair.signedSemitones,
+      direction: pair.direction,
+    };
+
+    el.promptTarget.textContent = `Identify Interval · ${dirTag} (R → ?)`;
+    activeConnector = {
+      from: pair.root,
+      to: pair.target,
+      color: '#CC7044',
+    };
+    activeMarkers = [
+      {
+        stringIndex: pair.root.stringIndex,
+        fret: pair.root.fret,
+        color: '#EAAA67',
+        label: 'R',
+      },
+      {
+        stringIndex: pair.target.stringIndex,
+        fret: pair.target.fret,
+        color: '#D8EEEE',
+        label: '?',
+      },
+    ];
+
+    renderFretboard();
+    if (settings.soundEnabled) {
+      synth.playInterval(pair.root.midi, pair.target.midi, 360);
+    }
+  } else {
+    currentQuestion = {
+      type: 'intervalFind',
+      root: pair.root,
+      sampleTarget: pair.target,
+      semitones: pair.semitones,
+      signedSemitones: pair.signedSemitones,
+      direction: pair.direction,
+      expectedMidi: pair.root.midi + pair.signedSemitones,
+    };
+
+    const rootNote = formatMidiNote(pair.root.midi, settings.accidentalMode);
+    el.promptTarget.textContent = `Find ${intervalDef.short} (${intervalDef.name}) ${dirWord} R (${rootNote})`;
+    activeMarkers = [
+      {
+        stringIndex: pair.root.stringIndex,
+        fret: pair.root.fret,
+        color: '#EAAA67',
+        label: 'R',
+      },
+    ];
+
+    renderFretboard();
+    if (settings.soundEnabled) {
+      synth.playMidi(pair.root.midi);
+    }
+  }
+}
+
 function handleNoteGuess(guessedPc, buttonEl) {
   if (!currentQuestion || currentQuestion.type !== 'identify' || isLocked) return;
 
@@ -954,21 +1228,13 @@ function handleNoteGuess(guessedPc, buttonEl) {
   if (guessedPc === targetPc) {
     isLocked = true;
     buttonEl.classList.add('correct');
-
-    stats.total += 1;
-    if (!questionFailedOnce) {
-      stats.correct += 1;
-      stats.streak += 1;
-    } else {
-      stats.streak = 0;
-    }
-    updateStatsUI();
+    recordOutcome(true);
 
     activeMarkers = [
       {
         stringIndex: currentQuestion.stringIndex,
         fret: currentQuestion.fret,
-        color: '#22c55e',
+        color: '#34d399',
         label: noteName,
       },
     ];
@@ -976,13 +1242,59 @@ function handleNoteGuess(guessedPc, buttonEl) {
     setFeedback(`Correct! ${noteName}`, 'is-correct');
 
     if (settings.soundEnabled) synth.playMidi(currentQuestion.midi);
-    if (settings.autoAdvance) {
-      autoAdvanceTimer = setTimeout(pickNextQuestion, settings.autoAdvanceMs);
-    }
+    scheduleAutoAdvance();
   } else {
     questionFailedOnce = true;
     buttonEl.classList.add('wrong');
     setFeedback(`Not ${formatPitchClass(guessedPc, settings.accidentalMode)} — try again`, 'is-wrong');
+  }
+}
+
+function handleIntervalGuess(guessedSemitones, buttonEl) {
+  if (!currentQuestion || currentQuestion.type !== 'intervalIdentify' || isLocked) return;
+
+  synth.ensureContext();
+  const targetDef = getIntervalBySemitones(currentQuestion.semitones);
+  const guessedDef = getIntervalBySemitones(guessedSemitones);
+
+  if (guessedSemitones === currentQuestion.semitones) {
+    isLocked = true;
+    buttonEl.classList.add('correct');
+    recordOutcome(true);
+
+    const rootName = formatPitchClass(currentQuestion.root.pitchClass, settings.accidentalMode);
+    const targetName = formatPitchClass(currentQuestion.target.pitchClass, settings.accidentalMode);
+
+    activeConnector = {
+      from: currentQuestion.root,
+      to: currentQuestion.target,
+      color: '#34d399',
+    };
+    activeMarkers = [
+      {
+        stringIndex: currentQuestion.root.stringIndex,
+        fret: currentQuestion.root.fret,
+        color: '#EAAA67',
+        label: rootName,
+      },
+      {
+        stringIndex: currentQuestion.target.stringIndex,
+        fret: currentQuestion.target.fret,
+        color: '#34d399',
+        label: targetDef.short,
+      },
+    ];
+    renderFretboard();
+    setFeedback(`Correct! ${targetDef.name} (${rootName} → ${targetName})`, 'is-correct');
+
+    if (settings.soundEnabled) {
+      synth.playInterval(currentQuestion.root.midi, currentQuestion.target.midi, 180);
+    }
+    scheduleAutoAdvance();
+  } else {
+    questionFailedOnce = true;
+    buttonEl.classList.add('wrong');
+    setFeedback(`Not ${guessedDef.name} — try again`, 'is-wrong');
   }
 }
 
@@ -994,8 +1306,16 @@ function handleFretClick(stringIndex, fret) {
     synth.playMidi(tappedMidi);
   }
 
-  if (!currentQuestion || currentQuestion.type !== 'find' || isLocked) return;
+  if (!currentQuestion || isLocked) return;
 
+  if (currentQuestion.type === 'find') {
+    handleNoteFinderTap(stringIndex, fret, tappedMidi, tuning);
+  } else if (currentQuestion.type === 'intervalFind') {
+    handleIntervalFinderTap(stringIndex, fret, tappedMidi);
+  }
+}
+
+function handleNoteFinderTap(stringIndex, fret, tappedMidi, tuning) {
   const activeSet = new Set(settings.activeStrings);
   const tappedPc = midiToPitchClass(tappedMidi);
   const tappedName = formatPitchClass(tappedPc, settings.accidentalMode);
@@ -1008,36 +1328,27 @@ function handleFretClick(stringIndex, fret) {
 
   if (rightString && rightPitch) {
     isLocked = true;
-    stats.total += 1;
-    if (!questionFailedOnce) {
-      stats.correct += 1;
-      stats.streak += 1;
-    } else {
-      stats.streak = 0;
-    }
-    updateStatsUI();
+    recordOutcome(true);
 
     activeMarkers = [
       {
         stringIndex,
         fret,
-        color: '#22c55e',
+        color: '#34d399',
         label: tappedName,
       },
     ];
     renderFretboard();
     setFeedback(`Nice! ${targetName} (fret ${fret})`, 'is-correct');
-
-    if (settings.autoAdvance) {
-      autoAdvanceTimer = setTimeout(pickNextQuestion, settings.autoAdvanceMs);
-    }
+    scheduleAutoAdvance();
   } else {
     questionFailedOnce = true;
     activeMarkers = [
       {
         stringIndex,
         fret,
-        color: '#ef4444',
+        color: '#e05a47',
+        textColor: '#ffffff',
         label: tappedName,
       },
     ];
@@ -1054,33 +1365,153 @@ function handleFretClick(stringIndex, fret) {
   }
 }
 
+function handleIntervalFinderTap(stringIndex, fret, tappedMidi) {
+  const activeSet = new Set(settings.activeStrings);
+  const root = currentQuestion.root;
+  const targetDef = getIntervalBySemitones(currentQuestion.semitones);
+  const dirWord = currentQuestion.direction === 'asc' ? 'above' : 'below';
+
+  if (!activeSet.has(stringIndex)) {
+    setFeedback('That string is disabled in Settings', 'is-wrong');
+    return;
+  }
+
+  if (tappedMidi === currentQuestion.expectedMidi) {
+    isLocked = true;
+    recordOutcome(true);
+
+    const rootName = formatPitchClass(root.pitchClass, settings.accidentalMode);
+    const targetName = formatPitchClass(midiToPitchClass(tappedMidi), settings.accidentalMode);
+
+    activeConnector = {
+      from: root,
+      to: { stringIndex, fret },
+      color: '#34d399',
+    };
+    activeMarkers = [
+      {
+        stringIndex: root.stringIndex,
+        fret: root.fret,
+        color: '#EAAA67',
+        label: rootName,
+      },
+      {
+        stringIndex,
+        fret,
+        color: '#34d399',
+        label: targetDef.short,
+      },
+    ];
+    renderFretboard();
+    setFeedback(`Nice! ${targetDef.name} (${rootName} → ${targetName})`, 'is-correct');
+    scheduleAutoAdvance();
+    return;
+  }
+
+  questionFailedOnce = true;
+  const delta = tappedMidi - root.midi;
+  const absDelta = Math.abs(delta);
+  const tappedInterval = getIntervalBySemitones(absDelta);
+  const tappedLabel = delta === 0
+    ? 'R'
+    : tappedInterval
+      ? tappedInterval.short
+      : `${delta > 0 ? '+' : ''}${delta}`;
+
+  activeConnector = {
+    from: root,
+    to: { stringIndex, fret },
+    color: '#e05a47',
+  };
+  activeMarkers = [
+    {
+      stringIndex: root.stringIndex,
+      fret: root.fret,
+      color: '#EAAA67',
+      label: 'R',
+    },
+    {
+      stringIndex,
+      fret,
+      color: '#e05a47',
+      textColor: '#ffffff',
+      label: tappedLabel,
+    },
+  ];
+  renderFretboard();
+
+  if (delta === 0) {
+    setFeedback(`That's the Root (unison) — find ${targetDef.short} ${dirWord} R`, 'is-wrong');
+  } else if ((currentQuestion.direction === 'asc' && delta < 0) || (currentQuestion.direction === 'desc' && delta > 0)) {
+    const wrongDir = delta > 0 ? 'above' : 'below';
+    setFeedback(
+      `That's ${tappedInterval ? tappedInterval.short : `${absDelta} st`} ${wrongDir} R — go ${dirWord} R`,
+      'is-wrong'
+    );
+  } else if (tappedInterval) {
+    setFeedback(`Tapped ${tappedInterval.short} (${tappedInterval.name}) — find ${targetDef.short}`, 'is-wrong');
+  } else {
+    setFeedback(`Too far (${absDelta} semitones) — find ${targetDef.short} (${currentQuestion.semitones} st)`, 'is-wrong');
+  }
+}
+
+function recordOutcome(solved) {
+  if (!solved) return;
+  stats.total += 1;
+  if (!questionFailedOnce) {
+    stats.correct += 1;
+    stats.streak += 1;
+  } else {
+    stats.streak = 0;
+  }
+  updateStatsUI();
+}
+
+function scheduleAutoAdvance() {
+  if (settings.autoAdvance) {
+    autoAdvanceTimer = setTimeout(pickNextQuestion, settings.autoAdvanceMs);
+  }
+}
+
 // =========================================================
-// ORIENTATION CHANGE HANDLER
+// ORIENTATION & RESIZE HANDLER
 // =========================================================
 function handleOrientationOrResize() {
+  syncViewportHeight();
   const nowVertical = isVerticalLayout();
-  if (nowVertical === lastWasVertical) return;
 
-  lastWasVertical = nowVertical;
-  updateMenuEnvBadge();
+  if (nowVertical !== lastWasVertical) {
+    lastWasVertical = nowVertical;
+    updateMenuEnvBadge();
 
-  if (!el.settingsDrawer.classList.contains('hidden')) {
-    populateRangeSettingsUI();
+    if (!el.settingsDrawer.classList.contains('hidden')) {
+      populateRangeSettingsUI();
+    }
+
+    if (currentView === 'drill') {
+      const { minFret, maxFret } = getActiveFretRange();
+      const questionFrets = [];
+      if (currentQuestion?.type === 'identify') questionFrets.push(currentQuestion.fret);
+      else if (currentQuestion?.type === 'find') questionFrets.push(currentQuestion.sampleFret);
+      else if (currentQuestion?.type === 'intervalIdentify') {
+        questionFrets.push(currentQuestion.root.fret, currentQuestion.target.fret);
+      } else if (currentQuestion?.type === 'intervalFind') {
+        questionFrets.push(currentQuestion.root.fret, currentQuestion.sampleTarget.fret);
+      }
+
+      const outOfRange =
+        questionFrets.length === 0 ||
+        questionFrets.some((f) => f < minFret || f > maxFret);
+
+      if (outOfRange) {
+        pickNextQuestion();
+      } else {
+        renderFretboard();
+      }
+    }
   }
 
-  if (currentView !== 'drill') return;
-
-  const { minFret, maxFret } = getActiveFretRange();
-  const qFret = currentQuestion?.type === 'identify'
-    ? currentQuestion.fret
-    : currentQuestion?.sampleFret;
-
-  // If current question falls outside the new orientation's range, pick a valid one
-  if (qFret === undefined || qFret < minFret || qFret > maxFret) {
-    pickNextQuestion();
-  } else {
-    renderFretboard();
-  }
+  requestAnimationFrame(fitFretboardSvg);
 }
 
 // =========================================================
@@ -1133,6 +1564,49 @@ function populateRangeSettingsUI() {
   }
 }
 
+function renderIntervalSettingsUI() {
+  el.intervalPresetChips.innerHTML = '';
+  for (const preset of INTERVAL_PRESETS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'chip-btn';
+    btn.textContent = preset.label;
+    btn.addEventListener('click', () => {
+      settings.activeIntervals = [...preset.semitones];
+      applySettingsChange();
+      renderIntervalTogglePills();
+    });
+    el.intervalPresetChips.append(btn);
+  }
+  renderIntervalTogglePills();
+}
+
+function renderIntervalTogglePills() {
+  const activeSet = new Set(settings.activeIntervals);
+  el.settingIntervals.innerHTML = '';
+
+  for (const item of INTERVALS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `interval-pill${activeSet.has(item.semitones) ? ' active' : ''}`;
+    btn.textContent = item.short;
+    btn.title = item.name;
+    btn.addEventListener('click', () => {
+      const next = new Set(settings.activeIntervals);
+      if (next.has(item.semitones)) {
+        if (next.size === 1) return; // Always keep at least 1 active interval
+        next.delete(item.semitones);
+      } else {
+        next.add(item.semitones);
+      }
+      settings.activeIntervals = [...next].sort((a, b) => a - b);
+      applySettingsChange();
+      renderIntervalTogglePills();
+    });
+    el.settingIntervals.append(btn);
+  }
+}
+
 function populateSettingsUI() {
   el.settingTuning.innerHTML = '';
   for (const [key, def] of Object.entries(TUNINGS)) {
@@ -1145,12 +1619,14 @@ function populateSettingsUI() {
 
   populateRangeSettingsUI();
   el.settingAccidentals.value = settings.accidentalMode;
+  el.settingIntervalDirection.value = settings.intervalDirection;
   el.settingSpecifyString.checked = settings.specifyString;
   el.settingLeftHanded.checked = settings.leftHanded;
   el.settingSound.checked = settings.soundEnabled;
   el.settingAutoAdvance.checked = settings.autoAdvance;
 
   renderStringTogglePills();
+  renderIntervalSettingsUI();
   updateSoundButtonIcon();
 }
 
@@ -1223,10 +1699,12 @@ function initEvents() {
   // Mode menu & back button
   el.startIdentifyBtn.addEventListener('click', () => startMode('identify'));
   el.startFindBtn.addEventListener('click', () => startMode('find'));
+  el.startIntervalIdentifyBtn.addEventListener('click', () => startMode('intervalIdentify'));
+  el.startIntervalFindBtn.addEventListener('click', () => startMode('intervalFind'));
   el.backToMenuBtn.addEventListener('click', showMenu);
   el.menuSettingsBtn.addEventListener('click', openDrawer);
 
-  // Topbar controls
+  // Topbar & drill controls
   el.soundToggleBtn.addEventListener('click', () => {
     settings.soundEnabled = !settings.soundEnabled;
     saveSettings();
@@ -1240,10 +1718,19 @@ function initEvents() {
 
   el.replaySoundBtn.addEventListener('click', () => {
     if (!currentQuestion) return;
-    const midi = currentQuestion.type === 'identify'
-      ? currentQuestion.midi
-      : currentQuestion.sampleMidi;
-    synth.playMidi(midi);
+    if (currentQuestion.type === 'identify') {
+      synth.playMidi(currentQuestion.midi);
+    } else if (currentQuestion.type === 'find') {
+      synth.playMidi(currentQuestion.sampleMidi);
+    } else if (currentQuestion.type === 'intervalIdentify') {
+      synth.playInterval(currentQuestion.root.midi, currentQuestion.target.midi, 360);
+    } else if (currentQuestion.type === 'intervalFind') {
+      if (isLocked) {
+        synth.playInterval(currentQuestion.root.midi, currentQuestion.expectedMidi, 260);
+      } else {
+        synth.playMidi(currentQuestion.root.midi);
+      }
+    }
   });
 
   el.nextBtn.addEventListener('click', pickNextQuestion);
@@ -1283,6 +1770,11 @@ function initEvents() {
     applySettingsChange();
   });
 
+  el.settingIntervalDirection.addEventListener('change', (e) => {
+    settings.intervalDirection = e.target.value;
+    applySettingsChange();
+  });
+
   el.settingSpecifyString.addEventListener('change', (e) => {
     settings.specifyString = e.target.checked;
     applySettingsChange();
@@ -1311,11 +1803,18 @@ function initEvents() {
     applySettingsChange();
   });
 
-  // Orientation / resize reactivity
+  // Viewport & ResizeObserver reactivity (guarantees zero landscape clipping)
   window.addEventListener('resize', handleOrientationOrResize);
   window.addEventListener('orientationchange', () => {
-    setTimeout(handleOrientationOrResize, 120);
+    setTimeout(handleOrientationOrResize, 140);
   });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', handleOrientationOrResize);
+  }
+  if ('ResizeObserver' in window) {
+    const ro = new ResizeObserver(() => fitFretboardSvg());
+    ro.observe(el.fretboardFit);
+  }
 
   // Keyboard shortcuts
   window.addEventListener('keydown', (e) => {
@@ -1345,6 +1844,7 @@ if ('serviceWorker' in navigator) {
   });
 }
 
+syncViewportHeight();
 populateSettingsUI();
 updateStatsUI();
 initEvents();
