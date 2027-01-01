@@ -1,5 +1,5 @@
 /* =========================================================
-   CUSTOM PALETTE & THEME VARIABLES
+   SINGINGBLADE PALETTE & THEME VARIABLES
    Primary:          #255CC1 (Cobalt Blue)
    Secondary:        #EAAA67 (Warm Gold)
    Tertiary:         #6F5E78 (Dusty Plum)
@@ -14,7 +14,6 @@
   --accent: #D8EEEE;
   --accent-secondary: #CC7044;
 
-  /* Harmonized deep surfaces for high-contrast readability */
   --bg: #0f172b;
   --bg-top: #152447;
   --bg-bottom: #171426;
@@ -26,7 +25,7 @@
 
   --text: #f3f9f9;
   --text-muted: #bdd2d6;
-  --text-shadow: 0 1px 2px rgba(6, 10, 22, 0.78);
+  --text-shadow: 0 1px 2px rgba(6, 10, 22, 0.8);
 
   --correct: #34d399;
   --wrong: #e05a47;
@@ -62,13 +61,17 @@ html, body {
   user-select: none;
 }
 
-/* Ensure subtle drop shadow applies cleanly to buttons & inputs too */
 button,
 input,
 select,
 option {
   font-family: inherit;
   text-shadow: var(--text-shadow);
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .hidden {
@@ -101,7 +104,7 @@ option {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 38px;
+  min-height: 36px;
 }
 
 .topbar-left {
@@ -114,18 +117,22 @@ option {
 .brand {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   min-width: 0;
 }
 
-.brand-mark {
-  font-size: 1.15rem;
+.brand-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  flex: 0 0 auto;
 }
 
 .brand h1 {
   margin: 0;
   font-size: 1.08rem;
   font-weight: 800;
+  letter-spacing: 0.02em;
   color: var(--accent);
   white-space: nowrap;
   overflow: hidden;
@@ -157,12 +164,12 @@ option {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   color: var(--text-muted);
 }
 
 .stat-chip {
-  background: rgba(111, 94, 120, 0.34);
+  background: rgba(111, 94, 120, 0.36);
   border: 1px solid rgba(234, 170, 103, 0.35);
   border-radius: 999px;
   padding: 3px 8px;
@@ -216,7 +223,7 @@ option {
 }
 
 /* =========================================================
-   VIEW 1: TOP-LEVEL MENU
+   VIEW 1: TOP-LEVEL MENU (6 Modes — Zero-Scroll 2x3 / 3x2)
    ========================================================= */
 .menu-view {
   flex: 1 1 0;
@@ -225,8 +232,8 @@ option {
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  gap: 12px;
-  padding: 4px 2px;
+  gap: 10px;
+  padding: 2px;
   overflow: hidden;
 }
 
@@ -235,41 +242,41 @@ option {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .menu-hero h2 {
   margin: 0;
-  font-size: clamp(1.08rem, 3.8vw, 1.45rem);
+  font-size: clamp(1rem, 3.6vw, 1.38rem);
   font-weight: 800;
   color: var(--accent);
 }
 
 .env-badge {
   margin: 0;
-  padding: 4px 12px;
+  padding: 3px 11px;
   border-radius: 999px;
   border: 1px solid rgba(234, 170, 103, 0.45);
   background: rgba(111, 94, 120, 0.36);
   color: var(--secondary);
-  font-size: 0.78rem;
+  font-size: 0.75rem;
   font-weight: 700;
 }
 
 .mode-cards {
   width: 100%;
-  max-width: 720px;
+  max-width: 820px;
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 9px;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
 }
 
 .mode-card {
   width: 100%;
-  padding: 13px 15px;
-  border-radius: 13px;
+  padding: 11px 12px;
+  border-radius: 12px;
   border: 1px solid rgba(37, 92, 193, 0.65);
-  background: linear-gradient(135deg, rgba(37, 92, 193, 0.32) 0%, rgba(24, 35, 61, 0.92) 70%);
+  background: linear-gradient(135deg, rgba(37, 92, 193, 0.34) 0%, rgba(24, 35, 61, 0.94) 75%);
   color: var(--text);
   text-align: left;
   cursor: pointer;
@@ -281,17 +288,21 @@ option {
 
 .mode-card-interval {
   border-color: rgba(204, 112, 68, 0.65);
-  background: linear-gradient(135deg, rgba(111, 94, 120, 0.45) 0%, rgba(24, 35, 61, 0.94) 72%);
+  background: linear-gradient(135deg, rgba(111, 94, 120, 0.48) 0%, rgba(24, 35, 61, 0.94) 75%);
+}
+
+.mode-card-pro {
+  border-color: rgba(234, 170, 103, 0.72);
+  background: linear-gradient(135deg, rgba(204, 112, 68, 0.34) 0%, rgba(24, 35, 61, 0.95) 75%);
+}
+
+.mode-card-triad {
+  border-color: rgba(216, 238, 238, 0.45);
+  background: linear-gradient(135deg, rgba(37, 92, 193, 0.3) 0%, rgba(44, 37, 54, 0.95) 78%);
 }
 
 .mode-card:hover {
   border-color: var(--secondary);
-  background: linear-gradient(135deg, rgba(37, 92, 193, 0.48) 0%, rgba(33, 48, 82, 0.95) 75%);
-}
-
-.mode-card-interval:hover {
-  border-color: var(--secondary);
-  background: linear-gradient(135deg, rgba(204, 112, 68, 0.36) 0%, rgba(44, 37, 54, 0.95) 75%);
 }
 
 .mode-card:active {
@@ -299,10 +310,10 @@ option {
 }
 
 .mode-card-tag {
-  font-size: 0.68rem;
+  font-size: 0.64rem;
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.07em;
   color: var(--secondary);
 }
 
@@ -310,27 +321,40 @@ option {
   color: var(--accent-secondary);
 }
 
-.mode-card-title {
-  font-size: clamp(1rem, 3.6vw, 1.15rem);
-  font-weight: 800;
+.mode-card-pro .mode-card-tag {
+  color: var(--secondary);
+}
+
+.mode-card-triad .mode-card-tag {
   color: var(--accent);
 }
 
-.mode-card-desc {
-  font-size: 0.82rem;
-  color: var(--text-muted);
-  line-height: 1.28;
+.mode-card-title {
+  font-size: clamp(0.88rem, 3.2vw, 1.06rem);
+  font-weight: 800;
+  color: var(--accent);
+  line-height: 1.15;
 }
 
-.menu-settings-btn {
+.mode-card-desc {
+  font-size: clamp(0.7rem, 2.5vw, 0.8rem);
+  color: var(--text-muted);
+  line-height: 1.24;
+}
+
+.menu-footer-actions {
   width: 100%;
-  max-width: 720px;
+  max-width: 820px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
 }
 
 /* =========================================================
-   VIEW 2: DRILL STAGE (ZERO SCROLL)
+   VIEW 2 & 3: DRILL STAGE & HEATMAP VIEW (ZERO SCROLL)
    ========================================================= */
-.drill-view {
+.drill-view,
+.heatmap-view {
   flex: 1 1 0;
   min-height: 0;
   display: flex;
@@ -339,10 +363,9 @@ option {
   overflow: hidden;
 }
 
-/* Compact Prompt + Inline Feedback Row */
 .prompt-strip {
   flex: 0 0 auto;
-  background: linear-gradient(90deg, rgba(37, 92, 193, 0.24), rgba(111, 94, 120, 0.24));
+  background: linear-gradient(90deg, rgba(37, 92, 193, 0.26), rgba(111, 94, 120, 0.26));
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 6px 10px;
@@ -359,7 +382,7 @@ option {
 
 .prompt-target {
   margin: 0;
-  font-size: clamp(0.9rem, 3.4vw, 1.1rem);
+  font-size: clamp(0.88rem, 3.3vw, 1.08rem);
   font-weight: 800;
   color: var(--accent);
   white-space: nowrap;
@@ -370,7 +393,7 @@ option {
 .feedback-inline {
   margin: 2px 0 0;
   min-height: 15px;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 700;
   color: var(--secondary);
   white-space: nowrap;
@@ -399,7 +422,7 @@ option {
   padding: 0 11px;
   border-radius: 9px;
   font-weight: 700;
-  font-size: 0.84rem;
+  font-size: 0.82rem;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -422,17 +445,150 @@ option {
   color: var(--text);
 }
 
-.primary-btn:hover {
+.primary-btn:hover:not(:disabled) {
   background: var(--primary-bright);
 }
 
+.danger-btn {
+  border-color: rgba(224, 90, 71, 0.55);
+  background: rgba(204, 112, 68, 0.22);
+  color: #ffd7d0;
+}
+
 .action-btn:active,
-.primary-btn:active,
+.primary-btn:active:not(:disabled),
 .secondary-btn:active {
   transform: scale(0.96);
 }
 
-/* Auto-Scaled Fretboard Container (Pixel-fitted via ResizeObserver) */
+/* =========================================================
+   INTERVAL PRO 4-STEP BAR & CONFIRMATION PANEL
+   ========================================================= */
+.pro-stepper {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+
+.step-pill {
+  min-height: 32px;
+  padding: 3px 5px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: rgba(24, 35, 61, 0.88);
+  color: var(--text-muted);
+  font-size: clamp(0.68rem, 2.5vw, 0.8rem);
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.step-pill.active {
+  border-color: var(--secondary);
+  background: rgba(37, 92, 193, 0.52);
+  color: var(--text);
+}
+
+.step-pill.filled {
+  color: var(--accent);
+  border-color: rgba(216, 238, 238, 0.42);
+}
+
+.step-pill.step-ok {
+  border-color: var(--correct);
+  background: rgba(52, 211, 153, 0.25);
+  color: #d1fae5;
+}
+
+.step-pill.step-err {
+  border-color: var(--wrong);
+  background: rgba(224, 90, 71, 0.3);
+  color: #ffe4e0;
+}
+
+.confirm-panel {
+  flex: 0 0 auto;
+  background: linear-gradient(135deg, rgba(37, 92, 193, 0.28), rgba(111, 94, 120, 0.36));
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.confirm-summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: clamp(0.82rem, 3.1vw, 0.96rem);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.confirm-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(15, 23, 43, 0.72);
+  border: 1px solid var(--border);
+  color: var(--accent);
+}
+
+.confirm-chip strong {
+  color: var(--secondary);
+}
+
+.confirm-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+
+.confirm-submit-btn {
+  flex: 1;
+  max-width: 320px;
+  background: var(--primary);
+  border-color: var(--secondary);
+}
+
+/* =========================================================
+   TRIAD TRAINER ACTION BAR
+   ========================================================= */
+.triad-bar {
+  flex: 0 0 auto;
+  background: linear-gradient(90deg, rgba(24, 35, 61, 0.94), rgba(44, 37, 54, 0.92));
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.triad-status {
+  font-size: clamp(0.76rem, 2.8vw, 0.88rem);
+  font-weight: 700;
+  color: var(--secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.triad-actions {
+  display: flex;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+/* =========================================================
+   AUTO-SCALED FRETBOARD CONTAINER
+   ========================================================= */
 .fretboard-card {
   flex: 1 1 0;
   min-height: 0;
@@ -471,6 +627,44 @@ option {
 }
 
 /* =========================================================
+   HEATMAP LEGEND & FOOTER
+   ========================================================= */
+.heatmap-legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.dot-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.sw-weak { background: #e05a47; }
+.sw-mid  { background: #EAAA67; }
+.sw-good { background: #34d399; }
+
+.heatmap-footer {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+/* =========================================================
    ALWAYS-VISIBLE ANSWER KEYPAD (NOTES + INTERVALS)
    ========================================================= */
 .answer-keypad {
@@ -482,12 +676,10 @@ option {
   gap: 5px;
 }
 
-/* Natural Notes Only: Single clean 7-note row */
 .answer-keypad.natural-only {
   grid-template-columns: repeat(7, 1fr);
 }
 
-/* Chromatic Notes: Compact 2-row Piano Layout */
 .answer-keypad.chromatic {
   grid-template-columns: repeat(14, 1fr);
   grid-template-rows: 1fr 1fr;
@@ -507,19 +699,18 @@ option {
 .answer-keypad.chromatic .note-btn[data-pc="8"]  { grid-column: 10 / span 2; grid-row: 1; }
 .answer-keypad.chromatic .note-btn[data-pc="10"] { grid-column: 12 / span 2; grid-row: 1; }
 
-/* Interval Keypad: Compact 6-column x 2-row grid in Portrait (or fewer if narrowed) */
 .answer-keypad.intervals-grid {
   grid-template-columns: repeat(var(--interval-cols-portrait, 6), 1fr);
 }
 
 .note-btn {
-  min-height: 44px;
+  min-height: 42px;
   padding: 2px;
   border-radius: 9px;
   border: 1px solid rgba(216, 238, 238, 0.25);
   background: linear-gradient(180deg, rgba(37, 92, 193, 0.42) 0%, rgba(24, 35, 61, 0.96) 100%);
   color: var(--text);
-  font-size: clamp(0.86rem, 3.4vw, 1.05rem);
+  font-size: clamp(0.84rem, 3.3vw, 1.02rem);
   font-weight: 800;
   cursor: pointer;
   display: flex;
@@ -531,23 +722,28 @@ option {
 }
 
 .note-btn.accidental {
-  min-height: 38px;
+  min-height: 36px;
   background: linear-gradient(180deg, rgba(111, 94, 120, 0.72) 0%, rgba(44, 37, 54, 0.96) 100%);
   border-color: rgba(234, 170, 103, 0.3);
   color: var(--accent);
-  font-size: clamp(0.7rem, 2.7vw, 0.85rem);
+  font-size: clamp(0.68rem, 2.6vw, 0.84rem);
 }
 
 .note-btn.interval-key {
-  min-height: 42px;
+  min-height: 40px;
   background: linear-gradient(180deg, rgba(111, 94, 120, 0.56) 0%, rgba(24, 35, 61, 0.96) 100%);
   border-color: rgba(234, 170, 103, 0.34);
-  font-size: clamp(0.82rem, 3.2vw, 0.98rem);
+  font-size: clamp(0.8rem, 3.1vw, 0.96rem);
 }
 
 .note-btn.interval-key.perfect-key {
   background: linear-gradient(180deg, rgba(37, 92, 193, 0.5) 0%, rgba(24, 35, 61, 0.96) 100%);
   border-color: rgba(216, 238, 238, 0.34);
+}
+
+.note-btn.selected {
+  border-color: var(--secondary);
+  box-shadow: 0 0 0 2px rgba(234, 170, 103, 0.45);
 }
 
 .note-btn .acc-bot {
@@ -575,7 +771,7 @@ option {
   flex: 0 0 auto;
   margin: 0;
   text-align: center;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   color: var(--text-muted);
 }
 
@@ -703,26 +899,29 @@ option {
   gap: 7px;
 }
 
-.interval-toggles {
+.interval-toggles,
+.triad-toggles {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 6px;
 }
 
 .string-pill,
-.interval-pill {
+.interval-pill,
+.triad-pill {
   min-height: 36px;
   border-radius: 9px;
   border: 1px solid var(--border);
   background: var(--bg);
   color: var(--text-muted);
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   font-weight: 700;
   cursor: pointer;
 }
 
 .string-pill.active,
-.interval-pill.active {
+.interval-pill.active,
+.triad-pill.active {
   background: rgba(37, 92, 193, 0.5);
   border-color: var(--accent);
   color: var(--text);
@@ -747,22 +946,27 @@ option {
   accent-color: var(--secondary);
 }
 
+.data-actions-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
 /* =========================================================
    RESPONSIVE LANDSCAPE & DESKTOP OPTIMIZATIONS
    ========================================================= */
-@media (min-width: 600px) {
+@media (min-width: 640px) {
   .mode-cards {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(3, 1fr);
   }
 
-  /* On wider screens, show all active intervals in 1 crisp row */
   .answer-keypad.intervals-grid {
     max-width: 100%;
     grid-template-columns: repeat(var(--interval-cols-wide, 12), 1fr);
   }
 }
 
-/* Short Phone Landscape: Maximum space for the 6-string horizontal fretboard */
+/* Short Phone Landscape: Maximum height for 6-string fretboard & zero scroll */
 @media (orientation: landscape) and (max-height: 540px) {
   .app-shell {
     gap: 4px;
@@ -774,18 +978,21 @@ option {
   }
 
   .topbar {
-    min-height: 30px;
+    min-height: 28px;
   }
 
   .menu-back-btn,
   .icon-btn,
-  .action-btn {
+  .action-btn,
+  .primary-btn,
+  .secondary-btn {
     height: 30px;
     min-height: 30px;
-    font-size: 0.8rem;
+    font-size: 0.78rem;
   }
 
-  .drill-view {
+  .drill-view,
+  .heatmap-view {
     gap: 4px;
   }
 
@@ -800,13 +1007,34 @@ option {
   }
 
   .prompt-target {
-    font-size: 0.88rem;
+    font-size: 0.85rem;
   }
 
   .feedback-inline {
     margin: 0;
-    font-size: 0.76rem;
+    font-size: 0.74rem;
     min-height: 0;
+  }
+
+  .pro-stepper {
+    gap: 4px;
+  }
+
+  .step-pill {
+    min-height: 25px;
+    padding: 2px 4px;
+    font-size: 0.72rem;
+  }
+
+  .confirm-panel {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 8px;
+  }
+
+  .triad-bar {
+    padding: 4px 8px;
   }
 
   .fretboard-card {
@@ -816,8 +1044,8 @@ option {
   .note-btn,
   .note-btn.accidental,
   .note-btn.interval-key {
-    min-height: 33px;
-    font-size: 0.82rem;
+    min-height: 32px;
+    font-size: 0.78rem;
   }
 
   .answer-keypad {
@@ -825,7 +1053,6 @@ option {
     gap: 4px;
   }
 
-  /* Flatten 12 chromatic keys & intervals into 1 slim row on landscape phones */
   .answer-keypad.chromatic {
     grid-template-columns: repeat(12, 1fr);
     grid-template-rows: 1fr;
@@ -841,12 +1068,11 @@ option {
   }
 
   .finder-hint {
-    font-size: 0.72rem;
+    font-size: 0.7rem;
   }
 
-  /* Compact 2x2 menu grid so zero scrolling in landscape */
   .menu-view {
-    gap: 7px;
+    gap: 6px;
   }
 
   .menu-hero {
@@ -855,16 +1081,16 @@ option {
   }
 
   .mode-cards {
-    grid-template-columns: 1fr 1fr;
-    gap: 7px;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
   }
 
   .mode-card {
-    padding: 8px 11px;
+    padding: 7px 9px;
     gap: 2px;
   }
 
   .mode-card-desc {
-    font-size: 0.74rem;
+    font-size: 0.69rem;
   }
 }

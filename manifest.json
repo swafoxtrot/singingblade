@@ -1,13 +1,13 @@
 {
-  "name": "Guitar Fretboard Trainer",
-  "short_name": "Fretboard",
-  "description": "Personal interactive guitar fretboard trainer for notes, strings, and ear training.",
+  "name": "SingingBlade",
+  "short_name": "SingingBlade",
+  "description": "Personal interactive guitar fretboard trainer for notes, intervals, triads, and weak-spot analytics.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0f131a",
-  "theme_color": "#12161f",
+  "background_color": "#0f172b",
+  "theme_color": "#142142",
   "icons": [
     {
       "src": "./icon.svg",

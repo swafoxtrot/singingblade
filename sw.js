@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'fretboard-v2';
+const CACHE_VERSION = 'singingblade-v4';
 
 const APP_ASSETS = [
   './',
