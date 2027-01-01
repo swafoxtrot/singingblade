@@ -1,5 +1,4 @@
-// Bump this version string if you ever add or rename files in APP_ASSETS
-const CACHE_VERSION = 'fretboard-v1';
+const CACHE_VERSION = 'fretboard-v2';
 
 const APP_ASSETS = [
   './',

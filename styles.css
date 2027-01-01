@@ -13,6 +13,728 @@
   --accent-strong: #0ea5e9;
   --correct: #22c55e;
   --wrong: #ef4444;
+
+  /* Fretboard wood & hardware colors */
+  --wood-top: #3b2618;
+  --wood-bottom: #26170e;
+  --nut-color: #f3ead8;
+  --fret-wire: #b7c0cc;
+  --string-color: #d6dde8;
+  --inlay-color: rgba(243, 234, 216, 0.36);
+
+  --radius: 12px;
+  --font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* Full-Viewport Zero-Scroll App Shell */
+.app-shell {
+  width: 100%;
+  max-width: 1080px;
+  height: 100%;
+  margin: 0 auto;
+  padding:
+    calc(6px + env(safe-area-inset-top))
+    calc(10px + env(safe-area-inset-right))
+    calc(8px + env(safe-area-inset-bottom))
+    calc(10px + env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+}
+
+/* =========================================================
+   SLIM TOP BAR
+   ========================================================= */
+.topbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 40px;
+}
+
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.brand-mark {
+  font-size: 1.2rem;
+}
+
+.brand h1 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.menu-back-btn {
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.menu-back-btn:active {
+  transform: scale(0.96);
+}
+
+.topbar-stats {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.stat-chip {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+
+.stat-chip strong {
+  color: var(--text);
+}
+
+.mini-icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.topbar-actions {
+  display: flex;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 1rem;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.icon-btn:active,
+.mini-icon-btn:active {
+  transform: scale(0.95);
+}
+
+/* =========================================================
+   VIEW 1: TOP-LEVEL MENU
+   ========================================================= */
+.menu-view {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 16px;
+  padding: 6px 4px;
+  overflow: hidden;
+}
+
+.menu-hero {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.menu-hero h2 {
+  margin: 0;
+  font-size: clamp(1.15rem, 4vw, 1.5rem);
+  font-weight: 800;
+}
+
+.env-badge {
+  margin: 0;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.mode-cards {
+  width: 100%;
+  max-width: 640px;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+.mode-card {
+  width: 100%;
+  padding: 18px 18px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.08s ease;
+}
+
+.mode-card:hover {
+  border-color: var(--accent);
+  background: var(--surface-alt);
+}
+
+.mode-card:active {
+  transform: scale(0.98);
+}
+
+.mode-card-title {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--accent);
+}
+
+.mode-card-desc {
+  font-size: 0.88rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.menu-settings-btn {
+  width: 100%;
+  max-width: 640px;
+}
+
+/* =========================================================
+   VIEW 2: DRILL STAGE (ZERO SCROLL)
+   ========================================================= */
+.drill-view {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+}
+
+/* Compact Prompt + Inline Feedback Row */
+.prompt-strip {
+  flex: 0 0 auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 7px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.prompt-text {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.prompt-target {
+  margin: 0;
+  font-size: clamp(0.95rem, 3.6vw, 1.15rem);
+  font-weight: 800;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.feedback-inline {
+  margin: 2px 0 0;
+  min-height: 16px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.feedback-inline.is-correct {
+  color: var(--correct);
+}
+
+.feedback-inline.is-wrong {
+  color: var(--wrong);
+}
+
+.prompt-actions {
+  display: flex;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.action-btn,
+.primary-btn,
+.secondary-btn {
+  min-height: 36px;
+  padding: 0 11px;
+  border-radius: 9px;
+  font-weight: 600;
+  font-size: 0.85rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.action-btn,
+.secondary-btn {
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+}
+
+.primary-btn {
+  border: none;
+  background: var(--accent-strong);
+  color: #06131c;
+}
+
+.action-btn:active,
+.primary-btn:active,
+.secondary-btn:active {
+  transform: scale(0.96);
+}
+
+/* Auto-Scaled Fretboard Container (Immune to Firefox SVG flex bug) */
+.fretboard-card {
+  flex: 1 1 0;
+  min-height: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.fretboard-fit {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
+.fretboard-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.fret-hit {
+  fill: transparent;
+  cursor: pointer;
+}
+
+.fret-hit:hover {
+  fill: rgba(56, 189, 248, 0.14);
+}
+
+/* =========================================================
+   ALWAYS-VISIBLE NOTE KEYPAD
+   ========================================================= */
+.answer-keypad {
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  display: grid;
+  gap: 5px;
+}
+
+/* Natural Notes Only (Default): Single clean 7-note row */
+.answer-keypad.natural-only {
+  grid-template-columns: repeat(7, 1fr);
+}
+
+/* Chromatic Modes (Sharps / Flats / Both): Compact 2-row Piano Layout */
+.answer-keypad.chromatic {
+  grid-template-columns: repeat(14, 1fr);
+  grid-template-rows: 1fr 1fr;
+}
+
+.answer-keypad.chromatic .note-btn[data-pc="0"]  { grid-column: 1 / span 2;  grid-row: 2; }
+.answer-keypad.chromatic .note-btn[data-pc="2"]  { grid-column: 3 / span 2;  grid-row: 2; }
+.answer-keypad.chromatic .note-btn[data-pc="4"]  { grid-column: 5 / span 2;  grid-row: 2; }
+.answer-keypad.chromatic .note-btn[data-pc="5"]  { grid-column: 7 / span 2;  grid-row: 2; }
+.answer-keypad.chromatic .note-btn[data-pc="7"]  { grid-column: 9 / span 2;  grid-row: 2; }
+.answer-keypad.chromatic .note-btn[data-pc="9"]  { grid-column: 11 / span 2; grid-row: 2; }
+.answer-keypad.chromatic .note-btn[data-pc="11"] { grid-column: 13 / span 2; grid-row: 2; }
+
+.answer-keypad.chromatic .note-btn[data-pc="1"]  { grid-column: 2 / span 2;  grid-row: 1; }
+.answer-keypad.chromatic .note-btn[data-pc="3"]  { grid-column: 4 / span 2;  grid-row: 1; }
+.answer-keypad.chromatic .note-btn[data-pc="6"]  { grid-column: 8 / span 2;  grid-row: 1; }
+.answer-keypad.chromatic .note-btn[data-pc="8"]  { grid-column: 10 / span 2; grid-row: 1; }
+.answer-keypad.chromatic .note-btn[data-pc="10"] { grid-column: 12 / span 2; grid-row: 1; }
+
+.note-btn {
+  min-height: 48px;
+  padding: 2px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: clamp(0.9rem, 3.6vw, 1.08rem);
+  font-weight: 800;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.05;
+  transition: background 0.12s ease, border-color 0.12s ease, transform 0.08s ease;
+}
+
+.note-btn.accidental {
+  min-height: 42px;
+  background: #121721;
+  color: #cbd5e1;
+  font-size: clamp(0.72rem, 2.8vw, 0.88rem);
+}
+
+.note-btn .acc-bot {
+  opacity: 0.78;
+  font-size: 0.88em;
+}
+
+.note-btn:active {
+  transform: scale(0.95);
+}
+
+.note-btn.correct {
+  background: rgba(34, 197, 94, 0.24);
+  border-color: var(--correct);
+  color: #bbf7d0;
+}
+
+.note-btn.wrong {
+  background: rgba(239, 68, 68, 0.24);
+  border-color: var(--wrong);
+  color: #fecaca;
+}
+
+.finder-hint {
+  flex: 0 0 auto;
+  margin: 0;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+/* =========================================================
+   SETTINGS DRAWER
+   ========================================================= */
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.62);
+  z-index: 40;
+}
+
+.settings-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(390px, 92vw);
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+}
+
+.drawer-header,
+.drawer-footer {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.drawer-header h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.drawer-footer {
+  border-bottom: none;
+  border-top: 1px solid var(--border);
+  padding-bottom: calc(12px + env(safe-area-inset-bottom));
+}
+
+.drawer-body {
+  padding: 14px;
+  overflow-y: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.setting-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.setting-label {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.setting-subhint {
+  font-size: 0.78rem;
+  color: var(--accent);
+}
+
+.select-input,
+.range-field input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.92rem;
+}
+
+.range-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.range-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip-btn {
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.string-toggles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.string-pill {
+  min-height: 38px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.string-pill.active {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.toggles-list {
+  gap: 11px;
+}
+
+.toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.toggle-row input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent-strong);
+}
+
+/* =========================================================
+   RESPONSIVE LANDSCAPE & DESKTOP OPTIMIZATIONS
+   ========================================================= */
+@media (min-width: 600px) {
+  .mode-cards {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* Short Phone Landscape: Single compact row for all controls & 12-note keypad */
+@media (orientation: landscape) and (max-height: 520px) {
+  .app-shell {
+    gap: 5px;
+    padding-top: 4px;
+    padding-bottom: 5px;
+  }
+
+  .topbar {
+    min-height: 34px;
+  }
+
+  .menu-back-btn,
+  .icon-btn,
+  .action-btn {
+    height: 32px;
+    min-height: 32px;
+  }
+
+  .drill-view {
+    gap: 5px;
+  }
+
+  .prompt-strip {
+    padding: 4px 10px;
+  }
+
+  .prompt-text {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+  }
+
+  .feedback-inline {
+    margin: 0;
+  }
+
+  .fretboard-card {
+    padding: 4px;
+  }
+
+  .note-btn,
+  .note-btn.accidental {
+    min-height: 38px;
+  }
+
+  /* Flatten 12 chromatic keys into 1 row on wide, short phone screens */
+  .answer-keypad.chromatic {
+    max-width: 100%;
+    grid-template-columns: repeat(12, 1fr);
+    grid-template-rows: 1fr;
+  }
+
+  .answer-keypad.chromatic .note-btn[data-pc] {
+    grid-column: auto;
+    grid-row: auto;
+  }
+
+  .mode-cards {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .mode-card {
+    padding: 12px 14px;
+  }
+}/* =========================================================
+   THEME & LAYOUT VARIABLES — Edit these first to restyle!
+   ========================================================= */
+:root {
+  --bg: #0f131a;
+  --surface: #181e29;
+  --surface-alt: #222a38;
+  --border: #2e394d;
+  --text: #f3f6fb;
+  --text-muted: #9aa7bd;
+
+  --accent: #38bdf8;
+  --accent-strong: #0ea5e9;
+  --correct: #22c55e;
+  --wrong: #ef4444;
   --warning: #f59e0b;
 
   /* Fretboard wood & hardware colors */

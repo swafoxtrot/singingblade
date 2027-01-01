@@ -12,11 +12,24 @@
 </head>
 <body>
   <div class="app-shell">
-    <!-- Top Bar -->
+    <!-- Compact Top Bar -->
     <header class="topbar">
-      <div class="brand">
-        <span class="brand-mark" aria-hidden="true">🎸</span>
-        <h1>Fretboard</h1>
+      <div class="topbar-left">
+        <button id="backToMenuBtn" class="menu-back-btn hidden" type="button" aria-label="Back to mode menu">
+          ← Menu
+        </button>
+        <div id="topbarBrand" class="brand">
+          <span class="brand-mark" aria-hidden="true">🎸</span>
+          <h1 id="topbarTitle">Fretboard</h1>
+        </div>
+      </div>
+
+      <div id="topbarStats" class="topbar-stats hidden" aria-label="Session score">
+        <span class="stat-chip"><strong id="statScore">0/0</strong></span>
+        <span class="stat-chip">🔥<strong id="statStreak">0</strong></span>
+        <button id="resetStatsBtn" class="mini-icon-btn" type="button" aria-label="Reset stats" title="Reset score">
+          ↺
+        </button>
       </div>
 
       <div class="topbar-actions">
@@ -29,61 +42,61 @@
       </div>
     </header>
 
-    <!-- Mode Switcher & Live Stats -->
-    <section class="controls-strip" aria-label="Exercise mode and statistics">
-      <div class="mode-tabs" role="tablist" aria-label="Exercise mode">
-        <button id="modeIdentifyBtn" class="mode-tab active" role="tab" aria-selected="true" type="button">
-          Name That Note
+    <!-- VIEW 1: Top-Level Mode Menu -->
+    <main id="menuView" class="menu-view" aria-label="Mode selection">
+      <div class="menu-hero">
+        <h2>Choose a Practice Mode</h2>
+        <p id="menuEnvBadge" class="env-badge">Portrait · Frets 0–5 · Natural Notes</p>
+      </div>
+
+      <div class="mode-cards">
+        <button id="startIdentifyBtn" class="mode-card" type="button">
+          <span class="mode-card-title">Name That Note</span>
+          <span class="mode-card-desc">A fret lights up on the neck — tap the matching note name.</span>
         </button>
-        <button id="modeFindBtn" class="mode-tab" role="tab" aria-selected="false" type="button">
-          Note Finder
+
+        <button id="startFindBtn" class="mode-card" type="button">
+          <span class="mode-card-title">Note Finder</span>
+          <span class="mode-card-desc">A target note is named — tap its exact fret on the fretboard.</span>
         </button>
       </div>
 
-      <div class="stats-row">
-        <span class="stat-pill">Score: <strong id="statScore">0/0</strong></span>
-        <span class="stat-pill">Acc: <strong id="statAccuracy">—</strong></span>
-        <span class="stat-pill">Streak: <strong id="statStreak">0</strong></span>
-        <button id="resetStatsBtn" class="text-btn" type="button" title="Reset session stats">Reset</button>
-      </div>
-    </section>
+      <button id="menuSettingsBtn" class="secondary-btn menu-settings-btn" type="button">
+        ⚙️ Customize Tuning, Strings &amp; Notes
+      </button>
+    </main>
 
-    <!-- Main Quiz Stage -->
-    <main class="stage">
-      <section class="prompt-card" aria-live="polite">
-        <div class="prompt-main">
-          <p id="promptLabel" class="prompt-label">Identify the highlighted note</p>
+    <!-- VIEW 2: Active Drill Stage (Zero-Scroll Flex Container) -->
+    <main id="drillView" class="drill-view hidden" aria-label="Practice stage">
+      <!-- Slim Prompt + Action Row -->
+      <section class="prompt-strip" aria-live="polite">
+        <div class="prompt-text">
           <p id="promptTarget" class="prompt-target">—</p>
+          <p id="feedbackInline" class="feedback-inline" role="status" aria-live="polite"></p>
         </div>
         <div class="prompt-actions">
-          <button id="replaySoundBtn" class="secondary-btn" type="button" title="Replay note (R)">
+          <button id="replaySoundBtn" class="action-btn" type="button" aria-label="Replay note sound" title="Replay note (R)">
             ▶ Hear
           </button>
-          <button id="nextBtn" class="secondary-btn" type="button" title="Skip / Next (Space)">
+          <button id="nextBtn" class="action-btn" type="button" aria-label="Next question" title="Next (Space)">
             Next →
           </button>
         </div>
       </section>
 
-      <p id="feedbackBanner" class="feedback-banner" role="status" aria-live="polite"></p>
-
-      <!-- Interactive SVG Fretboard -->
+      <!-- Auto-Scaled Interactive SVG Fretboard (Fills All Remaining Space) -->
       <section class="fretboard-card" aria-label="Interactive guitar fretboard">
-        <div id="fretboardScroll" class="fretboard-scroll">
+        <div class="fretboard-fit">
           <svg id="fretboardSvg" class="fretboard-svg" role="img" aria-label="Guitar fretboard"></svg>
-        </div>
-        <div class="fretboard-meta">
-          <span id="metaTuning">Standard</span>
-          <span id="metaRange">Frets 0–12</span>
         </div>
       </section>
 
-      <!-- Answer Keypad (used in Name That Note mode) -->
-      <section id="answerKeypad" class="answer-keypad" aria-label="Note answer buttons"></section>
+      <!-- Always-Visible Note Selector (Name That Note mode) -->
+      <section id="answerKeypad" class="answer-keypad natural-only" aria-label="Note answer buttons"></section>
 
-      <!-- Helper Hint (used in Note Finder mode) -->
+      <!-- Slim Helper Hint (Note Finder mode) -->
       <p id="finderHint" class="finder-hint hidden">
-        Tap the matching fret on the fretboard above. Every fret plays its real pitch.
+        Tap the matching fret on the fretboard above.
       </p>
     </main>
   </div>
@@ -103,26 +116,21 @@
         <select id="settingTuning" class="select-input"></select>
       </div>
 
-      <!-- Fret Range -->
+      <!-- Orientation-Aware Fret Range -->
       <div class="setting-group">
         <span class="setting-label">Fret Range (0 = Open String)</span>
+        <span id="rangeModeHint" class="setting-subhint">Portrait mode: frets 0–5 (rotate for 0–12)</span>
         <div class="range-row">
           <label class="range-field">
             <span>From</span>
-            <input id="settingMinFret" type="number" min="0" max="24" step="1" />
+            <input id="settingMinFret" type="number" min="0" max="12" step="1" />
           </label>
           <label class="range-field">
             <span>To</span>
-            <input id="settingMaxFret" type="number" min="0" max="24" step="1" />
+            <input id="settingMaxFret" type="number" min="0" max="12" step="1" />
           </label>
         </div>
-        <div class="preset-chips">
-          <button class="chip-btn" type="button" data-range="0,5">0–5</button>
-          <button class="chip-btn" type="button" data-range="0,12">0–12</button>
-          <button class="chip-btn" type="button" data-range="5,12">5–12</button>
-          <button class="chip-btn" type="button" data-range="12,24">12–24</button>
-          <button class="chip-btn" type="button" data-range="0,24">All (0–24)</button>
-        </div>
+        <div id="rangePresetChips" class="preset-chips"></div>
       </div>
 
       <!-- Active Strings -->
@@ -135,10 +143,10 @@
       <div class="setting-group">
         <label for="settingAccidentals" class="setting-label">Note Names &amp; Accidentals</label>
         <select id="settingAccidentals" class="select-input">
+          <option value="natural">Natural Notes Only (A–G)</option>
           <option value="both">Sharps &amp; Flats (C# / Db)</option>
           <option value="sharps">Sharps Only (C#)</option>
           <option value="flats">Flats Only (Db)</option>
-          <option value="natural">Natural Notes Only (A–G)</option>
         </select>
       </div>
 
