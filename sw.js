@@ -1,13 +1,17 @@
-const CACHE_VERSION = 'singingblade-v4';
+const CACHE_VERSION = 'singingblade-v5';
 
 const APP_ASSETS = [
   './',
   './index.html',
   './styles.css',
-  './theory.js',
-  './app.js',
   './manifest.json',
   './icon.svg',
+  './js/theory.js',
+  './js/synth.js',
+  './js/storage.js',
+  './js/wakelock.js',
+  './js/fretboard.js',
+  './js/app.js',
 ];
 
 self.addEventListener('install', (event) => {
@@ -42,6 +46,14 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       })
-      .catch(() => caches.match(event.request))
+      .catch(() =>
+        caches.match(event.request).then((cached) => {
+          if (cached) return cached;
+          if (event.request.mode === 'navigate') {
+            return caches.match('./index.html');
+          }
+          return undefined;
+        })
+      )
   );
 });
