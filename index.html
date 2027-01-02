@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#121e3a" />
-  <meta name="description" content="SingingBlade — guitar fretboard trainer for notes, intervals, triads, and weak-spot analytics." />
+  <meta name="theme-color" content="#255CC1" />
+  <meta name="description" content="SingingBlade v4.1 — Interactive guitar fretboard trainer with drills, weak-spot analytics, and Sandbox Mode." />
   <title>SingingBlade</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
@@ -12,34 +12,32 @@
 </head>
 <body>
   <div class="app-shell">
-    <!-- Slim Top Bar -->
+    <!-- Compact Top Bar -->
     <header class="topbar">
       <div class="topbar-left">
         <button id="backToMenuBtn" class="menu-back-btn hidden" type="button" aria-label="Back to mode menu">
           ← Menu
         </button>
         <div id="topbarBrand" class="brand">
-          <img src="./icon.svg" alt="" class="brand-icon" width="24" height="24" />
+          <span class="brand-mark" aria-hidden="true">🎸</span>
           <h1 id="topbarTitle">SingingBlade</h1>
         </div>
       </div>
 
       <div id="topbarStats" class="topbar-stats hidden" aria-label="Session score">
+        <span id="wakeLockIndicator" class="stat-chip wake-chip hidden" title="Screen Wake Lock Active">☀️</span>
         <span class="stat-chip"><strong id="statScore">0/0</strong></span>
         <span class="stat-chip">🔥<strong id="statStreak">0</strong></span>
-        <button id="resetStatsBtn" class="mini-icon-btn" type="button" aria-label="Reset session score" title="Reset session score">
+        <button id="resetStatsBtn" class="mini-icon-btn" type="button" aria-label="Reset stats" title="Reset score">
           ↺
         </button>
       </div>
 
       <div class="topbar-actions">
-        <button id="wakeLockIndicator" class="icon-btn wake-btn hidden" type="button" aria-label="Keep screen awake status" title="Screen Wake Lock active (tap to toggle)">
-          ☀
-        </button>
         <button id="soundToggleBtn" class="icon-btn" type="button" aria-label="Toggle sound" title="Toggle sound">
           🔊
         </button>
-        <button id="openSettingsBtn" class="icon-btn" type="button" aria-label="Open settings" title="Settings">
+        <button id="openSettingsBtn" class="icon-btn" type="button" aria-label="Open settings" title="Customize drill">
           ⚙️
         </button>
       </div>
@@ -48,47 +46,57 @@
     <!-- VIEW 1: Top-Level Mode Menu -->
     <main id="menuView" class="menu-view" aria-label="Mode selection">
       <div class="menu-hero">
-        <div class="menu-pills">
-          <span id="menuEnvBadge" class="env-badge">Portrait · Frets 0–5 · Natural</span>
-          <span id="menuDailyBadge" class="daily-badge">Today: 0/30</span>
+        <div class="menu-hero-row">
+          <h2>Choose a Practice Mode</h2>
+          <span id="menuDailyGoalBadge" class="daily-badge">Today: 0/50</span>
         </div>
+        <p id="menuEnvBadge" class="env-badge">Portrait · Frets 0–5 · Natural Notes</p>
       </div>
 
       <div class="mode-cards">
-        <button id="startIdentifyBtn" class="mode-card accent-notes" type="button">
-          <span class="mode-card-tag">Notes</span>
+        <button class="mode-card" data-mode="identify" type="button">
           <span class="mode-card-title">Name That Note</span>
-          <span class="mode-card-desc">Fret lights up — tap its note name.</span>
+          <span class="mode-card-desc">A fret lights up — tap the matching note name.</span>
         </button>
 
-        <button id="startFindBtn" class="mode-card accent-notes" type="button">
-          <span class="mode-card-tag">Notes</span>
+        <button class="mode-card" data-mode="find" type="button">
           <span class="mode-card-title">Note Finder</span>
-          <span class="mode-card-desc">Note is named — tap its fret.</span>
+          <span class="mode-card-desc">Target note named — tap its fret on the neck.</span>
         </button>
 
-        <button id="startIntervalIdentifyBtn" class="mode-card accent-intervals" type="button">
-          <span class="mode-card-tag">Intervals</span>
+        <button class="mode-card" data-mode="intervalId" type="button">
           <span class="mode-card-title">Identify Interval</span>
-          <span class="mode-card-desc">Two dots shown — name the interval.</span>
+          <span class="mode-card-desc">Two dots connected — tap the interval (m2–P8).</span>
         </button>
 
-        <button id="startIntervalFindBtn" class="mode-card accent-intervals" type="button">
-          <span class="mode-card-tag">Intervals</span>
+        <button class="mode-card" data-mode="intervalFind" type="button">
           <span class="mode-card-title">Interval Finder</span>
-          <span class="mode-card-desc">Root shown — tap target interval.</span>
+          <span class="mode-card-desc">Root shown — tap any valid target interval fret.</span>
         </button>
 
-        <button id="startIntervalProBtn" class="mode-card accent-pro" type="button">
-          <span class="mode-card-tag">Pro · 3-Step</span>
+        <button class="mode-card" data-mode="intervalPro" type="button">
           <span class="mode-card-title">Interval Pro</span>
-          <span class="mode-card-desc">Pick Root, 2nd note, interval &amp; confirm.</span>
+          <span class="mode-card-desc">Confirm Root + Interval + Direction (Blind &amp; Compound).</span>
         </button>
 
-        <button id="startTriadBtn" class="mode-card accent-triad" type="button">
-          <span class="mode-card-tag">Chords</span>
+        <button class="mode-card" data-mode="triad" type="button">
           <span class="mode-card-title">Triad Trainer</span>
-          <span class="mode-card-desc">Build a 3-string triad &amp; inversion.</span>
+          <span class="mode-card-desc">Build inversions, spread grips &amp; voice-leading chains.</span>
+        </button>
+
+        <button class="mode-card" data-mode="reverseTriad" type="button">
+          <span class="mode-card-title">Reverse Triad ID</span>
+          <span class="mode-card-desc">Spot the 3-note triad — confirm Root + Quality + Inv.</span>
+        </button>
+
+        <button class="mode-card" data-mode="seventhShell" type="button">
+          <span class="mode-card-title">7th Shell Voicings</span>
+          <span class="mode-card-desc">Build jazz R–3–7 and R–7–3 shell grips on the neck.</span>
+        </button>
+
+        <button class="mode-card" data-mode="scaleId" type="button">
+          <span class="mode-card-title">Scale / Mode ID</span>
+          <span class="mode-card-desc">See scale tones &amp; hear the run — name the scale/mode.</span>
         </button>
       </div>
 
@@ -105,15 +113,15 @@
       </div>
     </main>
 
-    <!-- VIEW 2: Active Drill Stage (Zero-Scroll) -->
+    <!-- VIEW 2: Active Drill Stage -->
     <main id="drillView" class="drill-view hidden" aria-label="Practice stage">
-      <section class="prompt-strip" aria-live="polite">
+      <section id="promptStrip" class="prompt-strip" aria-live="polite">
         <div class="prompt-text">
           <p id="promptTarget" class="prompt-target">—</p>
           <p id="feedbackInline" class="feedback-inline" role="status" aria-live="polite"></p>
         </div>
         <div class="prompt-actions">
-          <button id="replaySoundBtn" class="action-btn" type="button" aria-label="Replay sound" title="Replay sound (R)">
+          <button id="replaySoundBtn" class="action-btn" type="button" aria-label="Replay audio" title="Replay (R)">
             ▶ Hear
           </button>
           <button id="nextBtn" class="action-btn" type="button" aria-label="Next question" title="Next (Space)">
@@ -122,96 +130,57 @@
         </div>
       </section>
 
-      <!-- Interval Pro 4-Step Progress Bar -->
-      <section id="proStepper" class="pro-stepper hidden" aria-label="Interval Pro steps"></section>
-
-      <!-- Auto-Scaled Interactive SVG Fretboard -->
       <section class="fretboard-card" aria-label="Interactive guitar fretboard">
         <div id="fretboardFit" class="fretboard-fit">
           <svg id="fretboardSvg" class="fretboard-svg" role="img" aria-label="Guitar fretboard"></svg>
         </div>
       </section>
 
-      <!-- Always-Visible Answer Selector -->
-      <section id="answerKeypad" class="answer-keypad natural-only" aria-label="Answer buttons"></section>
+      <section id="answerKeypad" class="answer-keypad" aria-label="Answer buttons"></section>
 
-      <!-- Interval Pro Step 4 Confirmation Panel -->
-      <section id="proConfirmBar" class="confirm-panel hidden" aria-label="Confirm Interval Pro answer">
-        <div id="proConfirmSummary" class="confirm-summary"></div>
-        <div class="confirm-actions">
-          <button id="proEditBtn" class="secondary-btn" type="button">← Edit</button>
-          <button id="proConfirmBtn" class="primary-btn confirm-submit-btn" type="button">✓ Confirm Selection</button>
-        </div>
-      </section>
-
-      <!-- Triad Trainer Bottom Action Bar -->
-      <section id="triadActionBar" class="triad-bar hidden" aria-label="Triad Trainer controls">
-        <span id="triadStatusText" class="triad-status">Selected: 0/3</span>
-        <div class="triad-actions">
-          <button id="triadShowBtn" class="secondary-btn hidden" type="button">Show</button>
-          <button id="triadClearBtn" class="secondary-btn" type="button">Clear</button>
-          <button id="triadConfirmBtn" class="primary-btn" type="button" disabled>✓ Confirm (0/3)</button>
-        </div>
-      </section>
-
-      <!-- Slim Helper Hint (Finder modes) -->
       <p id="finderHint" class="finder-hint hidden">
-        Tap the matching fret on the fretboard above.
+        Tap the matching fret(s) on the fretboard above.
       </p>
     </main>
 
-    <!-- VIEW 3: Progress, Mode-Filtered Heatmap & Interval Confusions -->
-    <main id="heatmapView" class="heatmap-view hidden" aria-label="Progress and fretboard mastery">
-      <section class="prompt-strip heatmap-header">
-        <div class="prompt-text">
-          <p id="heatmapSummary" class="prompt-target">Fretboard Mastery</p>
-          <p id="heatmapInspect" class="feedback-inline">Tap any fret dot to hear it and inspect accuracy &amp; speed.</p>
+    <!-- VIEW 3: Progress, Mode-Filtered Heatmap & Interval Confusion Matrix -->
+    <main id="heatmapView" class="heatmap-view hidden" aria-label="Progress and heatmap">
+      <div class="progress-topbar">
+        <div id="progressFilterTabs" class="progress-tabs" role="tablist" aria-label="Heatmap filter">
+          <button class="seg-btn active" data-filter="all" type="button">All</button>
+          <button class="seg-btn" data-filter="notes" type="button">Notes</button>
+          <button class="seg-btn" data-filter="intervals" type="button">Intervals</button>
+          <button class="seg-btn" data-filter="triads" type="button">Triads</button>
+          <button class="seg-btn" data-filter="chordsScales" type="button">7th/Scale</button>
+          <button class="seg-btn" data-filter="confusions" type="button">Confusions</button>
         </div>
-        <div id="heatmapLegend" class="heatmap-legend" aria-label="Mastery legend">
-          <span class="legend-item"><i class="dot-swatch sw-weak"></i>Weak</span>
-          <span class="legend-item"><i class="dot-swatch sw-mid"></i>Mid</span>
-          <span class="legend-item"><i class="dot-swatch sw-good"></i>Strong</span>
-        </div>
+      </div>
+
+      <section id="progressDailyCard" class="prompt-strip progress-summary">
+        <p id="progressSummaryText" class="prompt-target">Today: 0/50 reps · 🔥 0 day streak</p>
+        <p id="progressSubText" class="feedback-inline">Green = fast &amp; accurate · Coral = weak spot</p>
       </section>
 
-      <!-- Mode Filter Tabs -->
-      <nav id="progressFilterBar" class="segmented-bar" aria-label="Analytics filter">
-        <button class="seg-btn active" type="button" data-filter="all">All</button>
-        <button class="seg-btn" type="button" data-filter="notes">Notes</button>
-        <button class="seg-btn" type="button" data-filter="intervals">Intervals</button>
-        <button class="seg-btn" type="button" data-filter="triads">Triads</button>
-        <button class="seg-btn" type="button" data-filter="confusions">Int Stats</button>
-      </nav>
-
-      <!-- Fretboard Heatmap Container -->
-      <section id="heatmapBoardCard" class="fretboard-card" aria-label="Fretboard heatmap">
+      <section id="heatmapCard" class="fretboard-card" aria-label="Accuracy heatmap fretboard">
         <div id="heatmapFit" class="fretboard-fit">
           <svg id="heatmapSvg" class="fretboard-svg" role="img" aria-label="Fretboard accuracy heatmap"></svg>
         </div>
       </section>
 
-      <!-- Interval Accuracy & Confusion Matrix Panel -->
-      <section id="confusionPanel" class="confusion-panel hidden" aria-label="Interval accuracy and confusions">
-        <div class="confusion-section">
-          <h3>Top Interval Confusions</h3>
-          <div id="confusionList" class="confusion-list"></div>
-        </div>
-        <div class="confusion-section">
-          <h3>Accuracy by Interval</h3>
-          <div id="intervalStatsGrid" class="interval-stats-grid"></div>
-        </div>
+      <section id="confusionPanel" class="confusion-panel hidden" aria-label="Interval confusion matrix">
+        <h3>Top Confused Intervals</h3>
+        <div id="confusionList" class="confusion-list"></div>
       </section>
 
-      <section class="heatmap-footer">
-        <button id="heatmapBackupBtn" class="secondary-btn" type="button">⬇ Backup</button>
-        <button id="heatmapRestoreBtn" class="secondary-btn" type="button">⬆ Restore</button>
-        <button id="heatmapResetBtn" class="secondary-btn danger-btn" type="button">Reset Data</button>
-      </section>
+      <div class="progress-actions">
+        <button id="backupExportBtn" class="secondary-btn" type="button">⬇ Export JSON</button>
+        <button id="backupImportBtn" class="secondary-btn" type="button">⬆ Restore JSON</button>
+        <button id="resetAllStatsBtn" class="secondary-btn danger-btn" type="button">🗑 Clear Stats</button>
+      </div>
     </main>
 
-    <!-- VIEW 4: Sandbox Mode (Oolimo-Inspired Chord Analyzer + Scale Explorer) -->
+    <!-- VIEW 4: Sandbox Mode (Chord Analyzer + Scale Explorer + CAGED) -->
     <main id="sandboxView" class="sandbox-view hidden" aria-label="Sandbox Mode">
-      <!-- Band 1: Sub-Tabs + Label Toggle -->
       <div class="sandbox-topbar">
         <div class="sandbox-subtabs" role="tablist" aria-label="Sandbox tool">
           <button id="sandboxTabChord" class="seg-btn active" role="tab" type="button">Chord Analyzer</button>
@@ -223,25 +192,22 @@
         </div>
       </div>
 
-      <!-- Band 2: Live Analysis / Scale Formula Strip -->
       <section class="prompt-strip sandbox-info-strip" aria-live="polite">
         <div class="sandbox-info-main">
           <div class="sandbox-title-row">
             <p id="sandboxTitle" class="prompt-target">C · Major</p>
-            <div id="sandboxInterpBar" class="interp-bar" aria-label="Alternate chord interpretations"></div>
+            <div id="sandboxInterpBar" class="interp-bar" aria-label="Alternate chord interpretations or CAGED shapes"></div>
           </div>
           <p id="sandboxSubtitle" class="feedback-inline">R–3–5 · C–E–G · Root Pos</p>
         </div>
       </section>
 
-      <!-- Band 3: Auto-Scaled Interactive SVG Fretboard -->
       <section class="fretboard-card" aria-label="Sandbox guitar fretboard">
         <div id="sandboxFit" class="fretboard-fit">
           <svg id="sandboxSvg" class="fretboard-svg" role="img" aria-label="Sandbox guitar fretboard"></svg>
         </div>
       </section>
 
-      <!-- Band 4A: Chord Analyzer Action Dock -->
       <section id="sandboxChordDock" class="sandbox-dock" aria-label="Chord analyzer controls">
         <div class="dock-group">
           <button id="sandboxShiftDown" class="action-btn dock-mini-btn" type="button" title="Transpose shape down 1 fret">−1</button>
@@ -255,169 +221,152 @@
         </div>
       </section>
 
-      <!-- Band 4B: Scale Explorer Control Dock -->
       <section id="sandboxScaleDock" class="sandbox-dock hidden" aria-label="Scale explorer controls">
         <select id="sandboxScaleRoot" class="dock-select dock-root-select" aria-label="Scale root note"></select>
         <select id="sandboxScaleType" class="dock-select dock-scale-select" aria-label="Scale type"></select>
-        <select id="sandboxScaleBox" class="dock-select dock-box-select" aria-label="Fretboard position box"></select>
+        <select id="sandboxScaleBox" class="dock-select dock-box-select" aria-label="Position or CAGED shape"></select>
         <button id="sandboxPlayScaleBtn" class="primary-btn" type="button" title="Play scale ascending">▶ Play</button>
       </section>
     </main>
   </div>
 
   <!-- Hidden file input for JSON restore -->
-  <input id="restoreFileInput" type="file" accept="application/json,.json" class="hidden" />
+  <input id="restoreFileInput" type="file" accept=".json,application/json" class="hidden" />
 
   <!-- Settings Backdrop + Drawer -->
   <div id="settingsBackdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
-  <aside id="settingsDrawer" class="settings-drawer hidden" aria-label="SingingBlade settings" role="dialog" aria-modal="true">
+  <aside id="settingsDrawer" class="settings-drawer hidden" aria-label="Drill settings" role="dialog" aria-modal="true">
     <div class="drawer-header">
-      <h2>SingingBlade Settings</h2>
+      <h2>Customize SingingBlade</h2>
       <button id="closeSettingsBtn" class="icon-btn" type="button" aria-label="Close settings">✕</button>
     </div>
 
     <div class="drawer-body">
-      <!-- Section 1: Fretboard & Tuning -->
-      <div class="settings-card">
-        <h3 class="settings-card-title">Fretboard &amp; Tuning</h3>
-
-        <div class="setting-group">
-          <label for="settingTuning" class="setting-label">Instrument &amp; Tuning</label>
-          <select id="settingTuning" class="select-input"></select>
-        </div>
-
-        <div class="setting-group">
-          <span class="setting-label">Fret Range (0 = Open)</span>
-          <span id="rangeModeHint" class="setting-subhint">Portrait mode: frets 0–5 (rotate for 0–12)</span>
-          <div class="range-row">
-            <label class="range-field">
-              <span>From</span>
-              <input id="settingMinFret" type="number" min="0" max="12" step="1" />
-            </label>
-            <label class="range-field">
-              <span>To</span>
-              <input id="settingMaxFret" type="number" min="0" max="12" step="1" />
-            </label>
-          </div>
-          <div id="rangePresetChips" class="preset-chips"></div>
-        </div>
-
-        <div class="setting-group">
-          <span class="setting-label">Active Strings</span>
-          <div id="settingStrings" class="string-toggles"></div>
-        </div>
+      <div class="setting-group">
+        <label for="settingTuning" class="setting-label">Instrument &amp; Tuning</label>
+        <select id="settingTuning" class="select-input"></select>
       </div>
 
-      <!-- Section 2: Notes & Intervals -->
-      <div class="settings-card">
-        <h3 class="settings-card-title">Notes &amp; Intervals</h3>
-
-        <div class="setting-group">
-          <label for="settingAccidentals" class="setting-label">Notes &amp; Roots: Accidentals</label>
-          <select id="settingAccidentals" class="select-input">
-            <option value="natural">Natural Notes Only (A–G)</option>
-            <option value="both">Sharps &amp; Flats (C# / Db)</option>
-            <option value="sharps">Sharps Only (C#)</option>
-            <option value="flats">Flats Only (Db)</option>
-          </select>
+      <div class="setting-group">
+        <span class="setting-label">Fret Range (0 = Open String)</span>
+        <span id="rangeModeHint" class="setting-subhint">Portrait mode: frets 0–5 (rotate for 0–12)</span>
+        <div class="range-row">
+          <label class="range-field">
+            <span>From</span>
+            <input id="settingMinFret" type="number" min="0" max="12" step="1" />
+          </label>
+          <label class="range-field">
+            <span>To</span>
+            <input id="settingMaxFret" type="number" min="0" max="12" step="1" />
+          </label>
         </div>
+        <div id="rangePresetChips" class="preset-chips"></div>
+      </div>
 
-        <div class="setting-group">
-          <label for="settingIntervalDirection" class="setting-label">Interval Direction</label>
-          <select id="settingIntervalDirection" class="select-input">
-            <option value="asc">Ascending (Root → Higher)</option>
-            <option value="desc">Descending (Root → Lower)</option>
-            <option value="both">Both Directions</option>
-          </select>
-        </div>
+      <div class="setting-group">
+        <span class="setting-label">Active Strings</span>
+        <div id="settingStrings" class="string-toggles"></div>
+      </div>
 
-        <div class="setting-group">
-          <span class="setting-label">Active Intervals</span>
-          <div id="intervalPresetChips" class="preset-chips"></div>
-          <div id="settingIntervals" class="interval-toggles"></div>
-        </div>
+      <div class="setting-group">
+        <label for="settingAccidentals" class="setting-label">Note Names &amp; Accidentals</label>
+        <select id="settingAccidentals" class="select-input">
+          <option value="natural">Natural Notes Only (A–G)</option>
+          <option value="both">Sharps &amp; Flats (C# / Db)</option>
+          <option value="sharps">Sharps Only (C#)</option>
+          <option value="flats">Flats Only (Db)</option>
+        </select>
+      </div>
 
-        <div class="setting-group toggles-list">
+      <!-- Interval Drill Settings -->
+      <div class="setting-group">
+        <label for="settingIntervalDirection" class="setting-label">Interval Direction</label>
+        <select id="settingIntervalDirection" class="select-input">
+          <option value="asc">Ascending (Root → Higher)</option>
+          <option value="desc">Descending (Root → Lower)</option>
+          <option value="both">Both Directions</option>
+        </select>
+        <div id="settingIntervalPresets" class="preset-chips"></div>
+        <div id="settingIntervals" class="string-toggles"></div>
+        <div class="toggles-list">
           <label class="toggle-row">
-            <span>Note Finder: specify exact string</span>
-            <input id="settingSpecifyString" type="checkbox" />
+            <span>Interval Pro: Ear-Only ("Blind")</span>
+            <input id="settingIntervalProBlind" type="checkbox" />
           </label>
           <label class="toggle-row">
-            <span>Interval Pro: ear-only (hide 2nd dot)</span>
-            <input id="settingProBlind" type="checkbox" />
+            <span>Interval Pro: Compound (m9–M13, 0–12)</span>
+            <input id="settingIntervalProCompound" type="checkbox" />
           </label>
         </div>
       </div>
 
-      <!-- Section 3: Triad Trainer -->
-      <div class="settings-card">
-        <h3 class="settings-card-title">Triad Trainer</h3>
-
-        <div class="setting-group">
-          <span class="setting-label">Qualities</span>
-          <div id="settingTriadQualities" class="triad-toggles"></div>
-        </div>
-
-        <div class="setting-group">
-          <span class="setting-label">Inversions</span>
-          <div id="settingTriadInversions" class="triad-toggles"></div>
-        </div>
-
-        <div class="setting-group toggles-list">
+      <!-- Triad Drill Settings -->
+      <div class="setting-group">
+        <span class="setting-label">Triad Qualities &amp; Inversions</span>
+        <div id="settingTriadQualities" class="string-toggles"></div>
+        <div id="settingTriadInversions" class="string-toggles"></div>
+        <div class="toggles-list">
           <label class="toggle-row">
-            <span>Highlight target 3-string set</span>
-            <input id="settingTriadHighlight" type="checkbox" />
+            <span>Triads: Voice-Leading Chains (I–IV–V–I)</span>
+            <input id="settingTriadChainMode" type="checkbox" />
+          </label>
+          <label class="toggle-row">
+            <span>Triads: Open / Spread Voicings (5–3–1)</span>
+            <input id="settingTriadSpread" type="checkbox" />
+          </label>
+          <label class="toggle-row">
+            <span>Triads: No Training Wheels (hide string glow)</span>
+            <input id="settingTriadNoTrainingWheels" type="checkbox" />
           </label>
         </div>
       </div>
 
-      <!-- Section 4: Practice & Device -->
-      <div class="settings-card">
-        <h3 class="settings-card-title">Practice &amp; Device</h3>
+      <!-- General, Goal & Accessibility Toggles -->
+      <div class="setting-group toggles-list">
+        <label class="range-field">
+          <span>Daily Rep Goal</span>
+          <input id="settingDailyGoal" type="number" min="10" max="300" step="5" />
+        </label>
 
-        <div class="setting-group">
-          <label for="settingDailyGoal" class="setting-label">Daily Rep Goal</label>
-          <input id="settingDailyGoal" class="select-input" type="number" min="5" max="500" step="5" />
-        </div>
+        <label class="toggle-row">
+          <span>Note Finder: specify exact string</span>
+          <input id="settingSpecifyString" type="checkbox" />
+        </label>
 
-        <div class="setting-group toggles-list">
-          <label class="toggle-row">
-            <span>Smart weak-spot drilling</span>
-            <input id="settingSmartDrilling" type="checkbox" />
-          </label>
-          <label class="toggle-row">
-            <span>Keep screen awake during practice</span>
-            <input id="settingWakeLock" type="checkbox" />
-          </label>
-          <label class="toggle-row">
-            <span>Left-handed fretboard</span>
-            <input id="settingLeftHanded" type="checkbox" />
-          </label>
-          <label class="toggle-row">
-            <span>Play guitar sound</span>
-            <input id="settingSound" type="checkbox" />
-          </label>
-          <label class="toggle-row">
-            <span>Haptic tap feedback</span>
-            <input id="settingHaptics" type="checkbox" />
-          </label>
-          <label class="toggle-row">
-            <span>Auto-advance after correct answer</span>
-            <input id="settingAutoAdvance" type="checkbox" />
-          </label>
-        </div>
-      </div>
+        <label class="toggle-row">
+          <span>Left-handed fretboard</span>
+          <input id="settingLeftHanded" type="checkbox" />
+        </label>
 
-      <!-- Section 5: Data -->
-      <div class="settings-card">
-        <h3 class="settings-card-title">Practice Data</h3>
-        <div class="data-actions-row">
-          <button id="settingsBackupBtn" class="secondary-btn" type="button">⬇ Backup JSON</button>
-          <button id="settingsRestoreBtn" class="secondary-btn" type="button">⬆ Restore JSON</button>
-        </div>
-        <button id="settingsResetAnalyticsBtn" class="secondary-btn danger-btn" type="button">
-          Clear Heatmap &amp; Analytics History
-        </button>
+        <label class="toggle-row">
+          <span>Play guitar sound</span>
+          <input id="settingSound" type="checkbox" />
+        </label>
+
+        <label class="toggle-row">
+          <span>Auto-advance after correct answer</span>
+          <input id="settingAutoAdvance" type="checkbox" />
+        </label>
+
+        <label class="toggle-row">
+          <span>Smart weak-spot weighting</span>
+          <input id="settingWeakSpotWeighting" type="checkbox" />
+        </label>
+
+        <label class="toggle-row">
+          <span>Keep screen awake during drills</span>
+          <input id="settingWakeLock" type="checkbox" />
+        </label>
+
+        <label class="toggle-row">
+          <span>Haptic tap feedback (Android)</span>
+          <input id="settingHaptics" type="checkbox" />
+        </label>
+
+        <label class="toggle-row">
+          <span>Reduced motion (disable animations)</span>
+          <input id="settingReducedMotion" type="checkbox" />
+        </label>
       </div>
     </div>
 

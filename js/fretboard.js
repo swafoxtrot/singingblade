@@ -1,6 +1,7 @@
 // =========================================================
 // SINGINGBLADE SVG FRETBOARD RENDERER (Vertical + Horizontal)
 // Shared across Drills, Heatmap, and Sandbox Mode
+// Supports accessibility-safe guess animations on markers
 // =========================================================
 import { TUNINGS, getStringInfo } from './theory.js';
 
@@ -60,7 +61,24 @@ function appendSvgDefs(svg, idPrefix, isVertical) {
 function appendMarkerCircle(svg, cx, cy, radius, marker) {
   const gAttrs = { style: 'pointer-events: none;' };
   if (marker.opacity !== undefined) gAttrs.opacity = marker.opacity;
+  if (marker.anim === 'correct') gAttrs.class = 'marker-anim-correct';
+  else if (marker.anim === 'wrong') gAttrs.class = 'marker-anim-wrong';
+
   const g = svgEl('g', gAttrs);
+
+  if (marker.anim === 'correct') {
+    g.append(
+      svgEl('circle', {
+        cx,
+        cy,
+        r: radius + 4,
+        fill: 'none',
+        stroke: '#22c55e',
+        'stroke-width': 3,
+        class: 'marker-ring-pulse',
+      })
+    );
+  }
 
   g.append(
     svgEl('circle', {
@@ -121,6 +139,7 @@ function appendMutedMark(svg, cx, cy, size) {
 }
 
 export function fitSvgToBox(svgNode, boxNode, vb) {
+  if (!svgNode || !boxNode) return;
   const rect = boxNode.getBoundingClientRect();
   if (rect.width < 12 || rect.height < 12 || !vb || vb.w <= 0 || vb.h <= 0) return;
 
@@ -211,7 +230,6 @@ export function drawFretboardSvg(svg, options) {
       );
     }
 
-    // Optional Scale Box Highlight Window
     if (boxHighlight) {
       const bMin = Math.max(minFret, boxHighlight.minFret);
       const bMax = Math.min(maxFret, boxHighlight.maxFret);
@@ -455,7 +473,6 @@ export function drawFretboardSvg(svg, options) {
       );
     }
 
-    // Optional Scale Box Highlight Window
     if (boxHighlight) {
       const bMin = Math.max(minFret, boxHighlight.minFret);
       const bMax = Math.min(maxFret, boxHighlight.maxFret);

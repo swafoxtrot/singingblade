@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'singingblade-v7';
+const CACHE_VERSION = 'singingblade-v8';
 
 const APP_ASSETS = [
   './',
@@ -13,6 +13,11 @@ const APP_ASSETS = [
   './js/fretboard.js',
   './js/sandbox-theory.js',
   './js/sandbox.js',
+  './js/modes/notes.js',
+  './js/modes/intervals.js',
+  './js/modes/triads.js',
+  './js/modes/chords7.js',
+  './js/modes/scales.js',
   './js/app.js',
 ];
 

@@ -1,21 +1,24 @@
 // =========================================================
-// SINGINGBLADE STORAGE, ANALYTICS & BACKUP/RESTORE
+// SINGINGBLADE v4.1 — PERSISTENCE, ANALYTICS & BACKUP
+// Includes: Settings, Per-Fret Mode-Filtered Heatmaps,
+// Interval Confusion Matrix, Daily Goal & Practice Streak,
+// and Full JSON Export / Restore.
 // =========================================================
-import { TRIAD_INVERSIONS, TRIAD_QUALITIES, TUNINGS } from './theory.js';
+import { TUNINGS, INTERVALS, ALL_INTERVALS } from './theory.js';
 
-const SETTINGS_KEY = 'singingblade_v35_settings';
-const LEGACY_SETTINGS_KEYS = ['singingblade_v3_settings', 'fretboard_trainer_v2_settings'];
-
-const ANALYTICS_KEY = 'singingblade_v35_analytics';
-const LEGACY_ANALYTICS_KEY = 'singingblade_v3_analytics';
+export const SETTINGS_STORAGE_KEY = 'singingblade_v4_settings';
+export const STATS_STORAGE_KEY = 'singingblade_v4_stats';
 
 export const VALID_MODES = [
   'identify',
   'find',
-  'intervalIdentify',
+  'intervalId',
   'intervalFind',
   'intervalPro',
-  'triadTrainer',
+  'triad',
+  'reverseTriad',
+  'seventhShell',
+  'scaleId',
 ];
 
 export const DEFAULT_SETTINGS = {
@@ -23,45 +26,57 @@ export const DEFAULT_SETTINGS = {
   tuning: 'standard',
   minFret: 0,
   maxFret: 12,
-  verticalMinFret: 0,
-  verticalMaxFret: 5,
   activeStrings: [0, 1, 2, 3, 4, 5],
   accidentalMode: 'natural',
-  intervalDirection: 'asc',
-  activeIntervals: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
-  triadQualities: ['major', 'minor'],
-  triadInversions: ['root', 'first', 'second', 'any'],
-  triadHighlightStrings: true,
-  proBlindMode: false,
-  smartDrilling: true,
-  dailyGoal: 30,
-  wakeLockEnabled: true,
-  hapticsEnabled: true,
   specifyString: true,
   leftHanded: false,
   soundEnabled: true,
   autoAdvance: true,
-  autoAdvanceMs: 950,
+  autoAdvanceMs: 900,
+  weakSpotWeighting: true,
+  wakeLockEnabled: true,
+  hapticsEnabled: true,
+  reducedMotion: false,
+  activeIntervals: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+  intervalDirection: 'asc',
+  intervalProBlind: false,
+  intervalProCompound: false,
+  triadQualities: ['maj', 'min'],
+  triadInversions: ['root', '1st', '2nd'],
+  triadChainMode: false,
+  triadSpread: false,
+  triadNoTrainingWheels: false,
+  dailyGoal: 50,
 };
 
-function clampInt(val, min, max, fallback) {
-  const n = Number(val);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.max(min, Math.min(max, Math.floor(n)));
+function todayKey() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
-export function modeToCategory(mode) {
-  if (mode === 'identify' || mode === 'find') return 'notes';
-  if (mode === 'triadTrainer') return 'triads';
-  return 'intervals';
+function yesterdayKey() {
+  const d = new Date(Date.now() - 86400000);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
-export function todayDateKey() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+export function createEmptyStats() {
+  return {
+    version: '4.1',
+    cells: {},            // "s:f" -> { attempts, correct, totalMs, byCat: { notes: {...}, intervals: {...}, triads: {...}, chordsScales: {...} } }
+    intervalConfusions: {}, // "expected:guessed" -> count
+    daily: {
+      goal: 50,
+      streak: 0,
+      lastDate: null,
+      history: {},        // "YYYY-MM-DD" -> reps count
+    },
+  };
 }
 
 export function sanitizeSettings(raw) {
@@ -69,15 +84,9 @@ export function sanitizeSettings(raw) {
   if (!TUNINGS[s.tuning]) s.tuning = DEFAULT_SETTINGS.tuning;
   const totalStrings = TUNINGS[s.tuning].midis.length;
 
-  s.minFret = clampInt(s.minFret, 0, 12, 0);
-  s.maxFret = clampInt(s.maxFret, 0, 12, 12);
+  s.minFret = Math.max(0, Math.min(12, Number.isFinite(Number(s.minFret)) ? Math.floor(Number(s.minFret)) : 0));
+  s.maxFret = Math.max(0, Math.min(12, Number.isFinite(Number(s.maxFret)) ? Math.floor(Number(s.maxFret)) : 12));
   if (s.minFret > s.maxFret) [s.minFret, s.maxFret] = [s.maxFret, s.minFret];
-
-  s.verticalMinFret = clampInt(s.verticalMinFret, 0, 5, 0);
-  s.verticalMaxFret = clampInt(s.verticalMaxFret, 0, 5, 5);
-  if (s.verticalMinFret > s.verticalMaxFret) {
-    [s.verticalMinFret, s.verticalMaxFret] = [s.verticalMaxFret, s.verticalMinFret];
-  }
 
   const validStrings = Array.isArray(s.activeStrings)
     ? [...new Set(s.activeStrings.filter((i) => Number.isInteger(i) && i >= 0 && i < totalStrings))].sort((a, b) => a - b)
@@ -86,225 +95,239 @@ export function sanitizeSettings(raw) {
     ? validStrings
     : Array.from({ length: totalStrings }, (_, i) => i);
 
-  const validIntervals = Array.isArray(s.activeIntervals)
-    ? [...new Set(s.activeIntervals.filter((n) => Number.isInteger(n) && n >= 1 && n <= 12))].sort((a, b) => a - b)
-    : [];
-  s.activeIntervals = validIntervals.length > 0 ? validIntervals : [...DEFAULT_SETTINGS.activeIntervals];
-
-  const validQ = new Set(TRIAD_QUALITIES.map((q) => q.key));
-  const cleanQ = Array.isArray(s.triadQualities)
-    ? [...new Set(s.triadQualities.filter((k) => validQ.has(k)))]
-    : [];
-  s.triadQualities = cleanQ.length > 0 ? cleanQ : [...DEFAULT_SETTINGS.triadQualities];
-
-  const validInv = new Set(TRIAD_INVERSIONS.map((inv) => inv.key));
-  const cleanInv = Array.isArray(s.triadInversions)
-    ? [...new Set(s.triadInversions.filter((k) => validInv.has(k)))]
-    : [];
-  s.triadInversions = cleanInv.length > 0 ? cleanInv : [...DEFAULT_SETTINGS.triadInversions];
-
   if (!VALID_MODES.includes(s.mode)) s.mode = 'identify';
-  if (!['natural', 'both', 'sharps', 'flats'].includes(s.accidentalMode)) s.accidentalMode = 'natural';
+  if (!['both', 'sharps', 'flats', 'natural'].includes(s.accidentalMode)) s.accidentalMode = 'natural';
   if (!['asc', 'desc', 'both'].includes(s.intervalDirection)) s.intervalDirection = 'asc';
 
-  s.dailyGoal = clampInt(s.dailyGoal, 5, 500, 30);
-  s.triadHighlightStrings = Boolean(s.triadHighlightStrings);
-  s.proBlindMode = Boolean(s.proBlindMode);
-  s.smartDrilling = Boolean(s.smartDrilling);
-  s.wakeLockEnabled = Boolean(s.wakeLockEnabled);
-  s.hapticsEnabled = Boolean(s.hapticsEnabled);
-  s.specifyString = Boolean(s.specifyString);
-  s.leftHanded = Boolean(s.leftHanded);
-  s.soundEnabled = Boolean(s.soundEnabled);
-  s.autoAdvance = Boolean(s.autoAdvance);
+  const validInt = Array.isArray(s.activeIntervals)
+    ? [...new Set(s.activeIntervals.filter((n) => Number.isInteger(n) && n >= 1 && n <= 12))].sort((a, b) => a - b)
+    : [];
+  s.activeIntervals = validInt.length > 0 ? validInt : [...DEFAULT_SETTINGS.activeIntervals];
+
+  const validQuals = Array.isArray(s.triadQualities)
+    ? s.triadQualities.filter((q) => ['maj', 'min', 'dim', 'aug'].includes(q))
+    : [];
+  s.triadQualities = validQuals.length > 0 ? validQuals : ['maj', 'min'];
+
+  const validInvs = Array.isArray(s.triadInversions)
+    ? s.triadInversions.filter((i) => ['root', '1st', '2nd'].includes(i))
+    : [];
+  s.triadInversions = validInvs.length > 0 ? validInvs : ['root', '1st', '2nd'];
+
+  s.dailyGoal = Math.max(10, Math.min(300, Number.isFinite(Number(s.dailyGoal)) ? Math.floor(Number(s.dailyGoal)) : 50));
+
   return s;
 }
 
 export function loadSettings() {
   try {
-    let raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) {
-      for (const key of LEGACY_SETTINGS_KEYS) {
-        raw = localStorage.getItem(key);
-        if (raw) break;
-      }
-    }
-    return raw ? sanitizeSettings(JSON.parse(raw)) : structuredClone(DEFAULT_SETTINGS);
+    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return sanitizeSettings(DEFAULT_SETTINGS);
+    return sanitizeSettings(JSON.parse(raw));
   } catch {
-    return structuredClone(DEFAULT_SETTINGS);
+    return sanitizeSettings(DEFAULT_SETTINGS);
   }
 }
 
 export function saveSettings(settings) {
   try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
   } catch {
     // Ignore storage quota errors
   }
 }
 
-export function createEmptyAnalytics() {
-  return {
-    version: 35,
-    frets: {},
-    fretsByCategory: { notes: {}, intervals: {}, triads: {} },
-    intervals: {},
-    intervalConfusions: {},
-    daily: {},
-    modes: {},
-  };
-}
-
-export function normalizeAnalytics(parsed) {
-  const base = createEmptyAnalytics();
-  if (!parsed || typeof parsed !== 'object') return base;
-
-  base.frets = parsed.frets && typeof parsed.frets === 'object' ? parsed.frets : {};
-  base.intervals = parsed.intervals && typeof parsed.intervals === 'object' ? parsed.intervals : {};
-  base.intervalConfusions =
-    parsed.intervalConfusions && typeof parsed.intervalConfusions === 'object'
-      ? parsed.intervalConfusions
-      : {};
-  base.daily = parsed.daily && typeof parsed.daily === 'object' ? parsed.daily : {};
-  base.modes = parsed.modes && typeof parsed.modes === 'object' ? parsed.modes : {};
-
-  if (parsed.fretsByCategory && typeof parsed.fretsByCategory === 'object') {
-    for (const cat of ['notes', 'intervals', 'triads']) {
-      if (parsed.fretsByCategory[cat] && typeof parsed.fretsByCategory[cat] === 'object') {
-        base.fretsByCategory[cat] = parsed.fretsByCategory[cat];
-      }
-    }
-  }
-  return base;
-}
-
-export function loadAnalytics() {
+export function loadStats() {
   try {
-    const raw = localStorage.getItem(ANALYTICS_KEY) || localStorage.getItem(LEGACY_ANALYTICS_KEY);
-    return raw ? normalizeAnalytics(JSON.parse(raw)) : createEmptyAnalytics();
+    const raw = localStorage.getItem(STATS_STORAGE_KEY);
+    if (!raw) return createEmptyStats();
+    const parsed = JSON.parse(raw);
+    const base = createEmptyStats();
+    return {
+      ...base,
+      ...parsed,
+      cells: parsed.cells && typeof parsed.cells === 'object' ? parsed.cells : {},
+      intervalConfusions: parsed.intervalConfusions && typeof parsed.intervalConfusions === 'object' ? parsed.intervalConfusions : {},
+      daily: {
+        ...base.daily,
+        ...(parsed.daily || {}),
+        history: parsed.daily?.history && typeof parsed.daily.history === 'object' ? parsed.daily.history : {},
+      },
+    };
   } catch {
-    return createEmptyAnalytics();
+    return createEmptyStats();
   }
 }
 
-export function saveAnalytics(analytics) {
+export function saveStats(stats) {
   try {
-    localStorage.setItem(ANALYTICS_KEY, JSON.stringify(analytics));
+    localStorage.setItem(STATS_STORAGE_KEY, JSON.stringify(stats));
   } catch {
-    // Ignore storage errors
+    // Ignore storage quota errors
   }
 }
 
-export function fretStatKey(tuning, stringIndex, fret) {
-  return `${tuning}:${stringIndex}:${fret}`;
+export function modeToCategory(mode) {
+  if (mode === 'identify' || mode === 'find') return 'notes';
+  if (mode === 'intervalId' || mode === 'intervalFind' || mode === 'intervalPro') return 'intervals';
+  if (mode === 'triad' || mode === 'reverseTriad') return 'triads';
+  return 'chordsScales';
 }
 
-export function getFretStat(analytics, tuning, stringIndex, fret, category = 'all') {
-  const key = fretStatKey(tuning, stringIndex, fret);
-  if (category === 'all') return analytics.frets[key] || null;
-  return analytics.fretsByCategory?.[category]?.[key] || null;
-}
-
-export function recordPracticeAttempt(analytics, payload) {
-  const { tuning, mode, isFirstTryCorrect, elapsedMs, fretPositions = [], intervalSemitones = null } = payload;
-  const clampedMs = Math.max(200, Math.min(15000, Math.round(elapsedMs)));
-  const now = Date.now();
+export function recordFretAttempt(stats, { stringIndex, fret, correct, elapsedMs, mode }) {
+  const key = `${stringIndex}:${fret}`;
   const cat = modeToCategory(mode);
+  if (!stats.cells[key]) {
+    stats.cells[key] = { attempts: 0, correct: 0, totalMs: 0, byCat: {} };
+  }
+  const cell = stats.cells[key];
+  const clampedMs = Math.max(150, Math.min(15000, Number(elapsedMs) || 1200));
 
-  const bumpMap = (mapObj, key) => {
-    const rec = mapObj[key] || { attempts: 0, correct: 0, totalMs: 0, lastSeen: 0 };
-    rec.attempts += 1;
-    if (isFirstTryCorrect) rec.correct += 1;
-    rec.totalMs += clampedMs;
-    rec.lastSeen = now;
-    mapObj[key] = rec;
+  cell.attempts += 1;
+  if (correct) cell.correct += 1;
+  cell.totalMs += clampedMs;
+
+  if (!cell.byCat) cell.byCat = {};
+  if (!cell.byCat[cat]) cell.byCat[cat] = { attempts: 0, correct: 0, totalMs: 0 };
+  cell.byCat[cat].attempts += 1;
+  if (correct) cell.byCat[cat].correct += 1;
+  cell.byCat[cat].totalMs += clampedMs;
+}
+
+export function recordDailyRep(stats, goal = 50) {
+  const today = todayKey();
+  const yest = yesterdayKey();
+  if (!stats.daily) stats.daily = { goal, streak: 0, lastDate: null, history: {} };
+  stats.daily.goal = goal;
+
+  if (stats.daily.lastDate !== today) {
+    if (stats.daily.lastDate === yest) {
+      // Streak continues if yesterday met or practiced
+      stats.daily.streak = Math.max(1, stats.daily.streak + 1);
+    } else {
+      stats.daily.streak = 1;
+    }
+    stats.daily.lastDate = today;
+  }
+
+  stats.daily.history[today] = (stats.daily.history[today] || 0) + 1;
+}
+
+export function getDailyProgress(stats, goal = 50) {
+  const today = todayKey();
+  const yest = yesterdayKey();
+  const repsToday = stats.daily?.history?.[today] || 0;
+  const lastDate = stats.daily?.lastDate || null;
+  let streak = stats.daily?.streak || 0;
+  if (lastDate !== today && lastDate !== yest) {
+    streak = 0;
+  }
+  return {
+    repsToday,
+    goal,
+    streak,
+    pct: Math.min(100, Math.round((repsToday / Math.max(1, goal)) * 100)),
   };
-
-  for (const pos of fretPositions) {
-    if (!pos || pos.stringIndex === undefined || pos.fret === undefined) continue;
-    const key = fretStatKey(tuning, pos.stringIndex, pos.fret);
-    bumpMap(analytics.frets, key);
-    if (!analytics.fretsByCategory[cat]) analytics.fretsByCategory[cat] = {};
-    bumpMap(analytics.fretsByCategory[cat], key);
-  }
-
-  if (intervalSemitones !== null && intervalSemitones !== undefined) {
-    const iKey = String(intervalSemitones);
-    const irec = analytics.intervals[iKey] || { attempts: 0, correct: 0, totalMs: 0 };
-    irec.attempts += 1;
-    if (isFirstTryCorrect) irec.correct += 1;
-    irec.totalMs += clampedMs;
-    analytics.intervals[iKey] = irec;
-  }
-
-  const mrec = analytics.modes[mode] || { attempts: 0, correct: 0 };
-  mrec.attempts += 1;
-  if (isFirstTryCorrect) mrec.correct += 1;
-  analytics.modes[mode] = mrec;
-
-  const dayKey = todayDateKey();
-  const drec = analytics.daily[dayKey] || { reps: 0, correct: 0 };
-  drec.reps += 1;
-  if (isFirstTryCorrect) drec.correct += 1;
-  analytics.daily[dayKey] = drec;
-
-  saveAnalytics(analytics);
 }
 
-export function recordIntervalConfusion(analytics, actualSemitones, guessedSemitones) {
-  if (!actualSemitones || !guessedSemitones || actualSemitones === guessedSemitones) return;
-  const key = `${actualSemitones}->${guessedSemitones}`;
-  analytics.intervalConfusions[key] = (analytics.intervalConfusions[key] || 0) + 1;
-  saveAnalytics(analytics);
+export function getCellMetrics(stats, stringIndex, fret, filterCategory = 'all') {
+  const cell = stats.cells?.[`${stringIndex}:${fret}`];
+  if (!cell) return { attempts: 0, correct: 0, accuracy: null, avgMs: null };
+
+  const bucket = filterCategory === 'all' ? cell : cell.byCat?.[filterCategory];
+  if (!bucket || bucket.attempts === 0) {
+    return { attempts: 0, correct: 0, accuracy: null, avgMs: null };
+  }
+  return {
+    attempts: bucket.attempts,
+    correct: bucket.correct,
+    accuracy: bucket.correct / bucket.attempts,
+    avgMs: bucket.totalMs / bucket.attempts,
+  };
 }
 
-export function getTopIntervalConfusions(analytics, limit = 6) {
-  return Object.entries(analytics.intervalConfusions || {})
-    .map(([pair, count]) => {
-      const [actual, guessed] = pair.split('->').map(Number);
-      return { actual, guessed, count: Number(count) || 0 };
+export function recordIntervalConfusion(stats, expectedSemitones, guessedSemitones) {
+  if (!expectedSemitones || !guessedSemitones || expectedSemitones === guessedSemitones) return;
+  if (!stats.intervalConfusions) stats.intervalConfusions = {};
+  const key = `${expectedSemitones}:${guessedSemitones}`;
+  stats.intervalConfusions[key] = (stats.intervalConfusions[key] || 0) + 1;
+}
+
+export function getTopIntervalConfusions(stats, limit = 3) {
+  const map = stats.intervalConfusions || {};
+  const list = Object.entries(map)
+    .map(([key, count]) => {
+      const [exp, guess] = key.split(':').map(Number);
+      const expDef = ALL_INTERVALS.find((i) => i.semitones === exp);
+      const guessDef = ALL_INTERVALS.find((i) => i.semitones === guess);
+      return {
+        expected: expDef?.short || `${exp}st`,
+        guessed: guessDef?.short || `${guess}st`,
+        count,
+      };
     })
-    .filter((item) => item.actual && item.guessed && item.count > 0)
-    .sort((a, b) => b.count - a.count)
-    .slice(0, limit);
+    .filter((item) => item.count > 0)
+    .sort((a, b) => b.count - a.count);
+  return list.slice(0, limit);
 }
 
-export function getTodayReps(analytics) {
-  const rec = analytics.daily?.[todayDateKey()];
-  return rec ? rec.reps : 0;
-}
+/**
+ * Weak-spot weighted random picker for single-fret candidates.
+ */
+export function pickWeightedFretCandidate(pool, stats, enabled = true, filterCategory = 'all') {
+  if (!pool || pool.length === 0) return null;
+  if (!enabled) return pool[Math.floor(Math.random() * pool.length)];
 
-export function getFretWeaknessWeight(analytics, tuning, stringIndex, fret) {
-  const rec = getFretStat(analytics, tuning, stringIndex, fret, 'all');
-  if (!rec || rec.attempts === 0) return 2.0;
-  const acc = rec.correct / rec.attempts;
-  const avgMs = rec.totalMs / rec.attempts;
-  return 0.35 + (1 - acc) * 4.2 + Math.min(2.0, Math.max(0, (avgMs - 1200) / 2400));
-}
-
-export function getIntervalWeaknessWeight(analytics, semitones) {
-  const rec = analytics.intervals[String(semitones)];
-  if (!rec || rec.attempts === 0) return 2.0;
-  const acc = rec.correct / rec.attempts;
-  const avgMs = rec.totalMs / rec.attempts;
-  return 0.4 + (1 - acc) * 4.0 + Math.min(1.8, Math.max(0, (avgMs - 1500) / 2600));
-}
-
-export function pickWeightedItem(items, enabled, weightFn) {
-  if (items.length === 0) return null;
-  if (!enabled || items.length === 1) {
-    return items[Math.floor(Math.random() * items.length)];
-  }
-  let total = 0;
-  const weights = items.map((item) => {
-    const w = Math.max(0.05, Number(weightFn(item)) || 1);
-    total += w;
-    return w;
+  const weights = pool.map((c) => {
+    const m = getCellMetrics(stats, c.stringIndex, c.fret, filterCategory);
+    if (m.attempts === 0) return 1.6;
+    const errorWeight = (1 - m.accuracy) * 3.5;
+    const speedWeight = Math.min(2.0, (m.avgMs || 1000) / 2500);
+    return 0.4 + errorWeight + speedWeight;
   });
+
+  const total = weights.reduce((a, b) => a + b, 0);
   let r = Math.random() * total;
-  for (let i = 0; i < items.length; i++) {
+  for (let i = 0; i < pool.length; i++) {
     r -= weights[i];
-    if (r <= 0) return items[i];
+    if (r <= 0) return pool[i];
   }
-  return items[items.length - 1];
+  return pool[pool.length - 1];
+}
+
+export function exportBackupJson(settings, stats) {
+  return JSON.stringify(
+    {
+      app: 'SingingBlade',
+      version: '4.1',
+      exportedAt: new Date().toISOString(),
+      settings,
+      stats,
+    },
+    null,
+    2
+  );
+}
+
+export function parseBackupJson(jsonText) {
+  const parsed = JSON.parse(jsonText);
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('Invalid JSON backup');
+  }
+  const nextSettings = parsed.settings ? sanitizeSettings(parsed.settings) : null;
+  const baseStats = createEmptyStats();
+  const nextStats = parsed.stats
+    ? {
+        ...baseStats,
+        ...parsed.stats,
+        cells: parsed.stats.cells || {},
+        intervalConfusions: parsed.stats.intervalConfusions || {},
+        daily: {
+          ...baseStats.daily,
+          ...(parsed.stats.daily || {}),
+          history: parsed.stats.daily?.history || {},
+        },
+      }
+    : null;
+  return { settings: nextSettings, stats: nextStats };
 }

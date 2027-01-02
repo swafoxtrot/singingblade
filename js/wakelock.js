@@ -1,19 +1,18 @@
 // =========================================================
-// SCREEN WAKE LOCK MANAGER (Firefox Android 126+ & Chrome)
-// Automatically re-acquires when returning to active tab
+// SCREEN WAKE LOCK MANAGER
+// Keeps mobile screen awake during active drills / Sandbox
 // =========================================================
-
 export class WakeLockManager {
-  constructor(onStatusChange = () => {}) {
-    this.sentinel = null;
+  constructor(onChange = null) {
     this.enabled = false;
-    this.onStatusChange = onStatusChange;
-
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && this.enabled && !this.sentinel) {
-        this.acquire();
+    this.sentinel = null;
+    this.onChange = onChange;
+    this.handleVisibility = () => {
+      if (this.enabled && document.visibilityState === 'visible') {
+        this.request();
       }
-    });
+    };
+    document.addEventListener('visibilitychange', this.handleVisibility);
   }
 
   isSupported() {
@@ -24,44 +23,29 @@ export class WakeLockManager {
     return Boolean(this.sentinel && !this.sentinel.released);
   }
 
-  async setEnabled(flag) {
-    this.enabled = Boolean(flag);
-    if (this.enabled) {
-      await this.acquire();
-    } else {
-      await this.release();
-    }
+  notify() {
+    if (this.onChange) this.onChange(this.isActive());
   }
 
-  async acquire() {
-    if (!this.isSupported() || document.visibilityState !== 'visible') {
-      this.onStatusChange(false);
-      return false;
-    }
-    if (this.isActive()) {
-      this.onStatusChange(true);
-      return true;
-    }
-
+  async request() {
+    if (!this.enabled || !this.isSupported()) return;
+    if (this.isActive()) return;
     try {
-      const sentinel = await navigator.wakeLock.request('screen');
-      this.sentinel = sentinel;
-      sentinel.addEventListener('release', () => {
-        if (this.sentinel === sentinel) this.sentinel = null;
-        this.onStatusChange(false);
+      this.sentinel = await navigator.wakeLock.request('screen');
+      this.sentinel.addEventListener('release', () => {
+        this.sentinel = null;
+        this.notify();
       });
-      this.onStatusChange(true);
-      return true;
+      this.notify();
     } catch {
       this.sentinel = null;
-      this.onStatusChange(false);
-      return false;
+      this.notify();
     }
   }
 
   async release() {
     if (!this.sentinel) {
-      this.onStatusChange(false);
+      this.notify();
       return;
     }
     try {
@@ -70,7 +54,16 @@ export class WakeLockManager {
       // Ignore release errors
     } finally {
       this.sentinel = null;
-      this.onStatusChange(false);
+      this.notify();
+    }
+  }
+
+  setEnabled(flag) {
+    this.enabled = Boolean(flag);
+    if (this.enabled) {
+      this.request();
+    } else {
+      this.release();
     }
   }
 }

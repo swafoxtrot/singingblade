@@ -1,8 +1,6 @@
 // =========================================================
-// SINGINGBLADE v3.5.1 — MAIN APPLICATION CONTROLLER
-// Pure Hash Routing (zero history.back/go calls — fixes
-// Firefox Android back button & blank screen permanently),
-// 6 Drill Modes, Mode-Filtered Heatmap & Confusion Matrix
+// SINGINGBLADE v4.1 — MAIN APPLICATION COORDINATOR
+// Pure Hash Router + Modular Drill Engines + Analytics
 // =========================================================
 import {
   INTERVALS,
@@ -10,132 +8,82 @@ import {
   TRIAD_INVERSIONS,
   TRIAD_QUALITIES,
   TUNINGS,
-  buildIntervalQuestionMap,
-  buildQuestionPool,
-  buildTriadQuestionPool,
-  evaluateTriadSelection,
-  formatMidiNote,
-  formatPitchClass,
-  formatStringSetLabel,
-  getIntervalBySemitones,
-  getIntervalChoices,
-  getNoteChoices,
   getStringInfo,
-  getTriadInversion,
-  getTriadQuality,
-  midiToPitchClass,
-  spellIntervalNotes,
 } from './theory.js';
 import { GuitarSynth } from './synth.js';
+import { WakeLockManager } from './wakelock.js';
 import {
   DEFAULT_SETTINGS,
   VALID_MODES,
-  createEmptyAnalytics,
-  getFretStat,
-  getFretWeaknessWeight,
-  getIntervalWeaknessWeight,
-  getTodayReps,
+  createEmptyStats,
+  exportBackupJson,
+  getCellMetrics,
+  getDailyProgress,
   getTopIntervalConfusions,
-  loadAnalytics,
   loadSettings,
-  normalizeAnalytics,
-  pickWeightedItem,
-  recordIntervalConfusion,
-  recordPracticeAttempt,
+  loadStats,
+  parseBackupJson,
+  recordDailyRep,
+  recordFretAttempt,
   sanitizeSettings,
-  saveAnalytics,
   saveSettings,
+  saveStats,
 } from './storage.js';
-import { WakeLockManager } from './wakelock.js';
 import { drawFretboardSvg, fitSvgToBox } from './fretboard.js';
 import { SandboxController } from './sandbox.js';
 
-// =========================================================
-// VIEWPORT HEIGHT GUARD & ORIENTATION DETECTION
-// =========================================================
-function syncViewportHeight() {
-  const vvH = window.visualViewport ? window.visualViewport.height : 0;
-  const winH = window.innerHeight || 0;
-  const validH = vvH >= 220 ? vvH : winH >= 220 ? winH : 0;
-
-  if (validH > 0) {
-    document.documentElement.style.setProperty('--app-h', `${Math.floor(validH)}px`);
-  } else {
-    document.documentElement.style.removeProperty('--app-h');
-  }
-}
-
-function isVerticalLayout() {
-  const w = (window.visualViewport && window.visualViewport.width >= 200)
-    ? window.visualViewport.width
-    : window.innerWidth;
-  const h = (window.visualViewport && window.visualViewport.height >= 200)
-    ? window.visualViewport.height
-    : window.innerHeight;
-  return h > w && w <= 900;
-}
-
-function getActiveFretRange() {
-  if (isVerticalLayout()) {
-    return {
-      minFret: settings.verticalMinFret,
-      maxFret: settings.verticalMaxFret,
-      limit: 5,
-      vertical: true,
-    };
-  }
-  return {
-    minFret: settings.minFret,
-    maxFret: settings.maxFret,
-    limit: 12,
-    vertical: false,
-  };
-}
-
-function pulseHaptic(ms = 12) {
-  if (settings.hapticsEnabled && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-    try {
-      navigator.vibrate(ms);
-    } catch {
-      // Ignore unsupported haptic errors
-    }
-  }
-}
+import {
+  handleNoteFretTap,
+  handleNoteKeypadGuess,
+  pickNoteQuestion,
+  renderNoteKeypad,
+  replayNoteAudio,
+} from './modes/notes.js';
+import {
+  handleIntervalFretTap,
+  handleIntervalIdGuess,
+  handleIntervalProConfirm,
+  pickIntervalQuestion,
+  renderIntervalKeypad,
+  replayIntervalAudio,
+} from './modes/intervals.js';
+import {
+  handleReverseTriadConfirm,
+  handleTriadFretTap,
+  pickTriadQuestion,
+  renderReverseTriadKeypad,
+  replayTriadAudio,
+  resetTriadChain,
+} from './modes/triads.js';
+import {
+  handleSeventhShellFretTap,
+  pickSeventhShellQuestion,
+  replaySeventhShellAudio,
+} from './modes/chords7.js';
+import {
+  handleScaleIdGuess,
+  pickScaleIdQuestion,
+  renderScaleIdKeypad,
+  replayScaleIdAudio,
+} from './modes/scales.js';
 
 // =========================================================
-// APPLICATION STATE
+// STATE
 // =========================================================
 const synth = new GuitarSynth();
 let settings = loadSettings();
-let analytics = loadAnalytics();
+let stats = loadStats();
+let session = { correct: 0, total: 0, streak: 0 };
 
-let currentView = 'menu'; // 'menu' | 'drill' | 'heatmap'
+let currentView = 'menu';
 let activeDrillMode = null;
 let drawerOpen = false;
-let progressFilter = 'all'; // 'all' | 'notes' | 'intervals' | 'triads' | 'confusions'
-let lastWasVertical = isVerticalLayout();
-let stats = { correct: 0, total: 0, streak: 0 };
-
 let currentQuestion = null;
+let questionStartMs = 0;
 let questionFailedOnce = false;
-let analyticsLoggedForQuestion = false;
-let questionStartTime = performance.now();
 let isLocked = false;
 let autoAdvanceTimer = null;
-
-let activeMarkers = [];
-let activeConnector = null;
-let activeHighlightStrings = null;
-
-let proState = {
-  step: 1,
-  rootPc: null,
-  targetPc: null,
-  semitones: null,
-  checks: null,
-};
-
-let triadSelections = [];
+let progressFilter = 'all';
 
 const viewBoxes = {
   drill: { w: 800, h: 200 },
@@ -150,70 +98,54 @@ const el = {
   topbarBrand: document.getElementById('topbarBrand'),
   topbarTitle: document.getElementById('topbarTitle'),
   topbarStats: document.getElementById('topbarStats'),
+  wakeLockIndicator: document.getElementById('wakeLockIndicator'),
   statScore: document.getElementById('statScore'),
   statStreak: document.getElementById('statStreak'),
   resetStatsBtn: document.getElementById('resetStatsBtn'),
-  wakeLockIndicator: document.getElementById('wakeLockIndicator'),
   soundToggleBtn: document.getElementById('soundToggleBtn'),
   openSettingsBtn: document.getElementById('openSettingsBtn'),
 
   menuView: document.getElementById('menuView'),
+  menuDailyGoalBadge: document.getElementById('menuDailyGoalBadge'),
   menuEnvBadge: document.getElementById('menuEnvBadge'),
-  menuDailyBadge: document.getElementById('menuDailyBadge'),
-  startIdentifyBtn: document.getElementById('startIdentifyBtn'),
-  startFindBtn: document.getElementById('startFindBtn'),
-  startIntervalIdentifyBtn: document.getElementById('startIntervalIdentifyBtn'),
-  startIntervalFindBtn: document.getElementById('startIntervalFindBtn'),
-  startIntervalProBtn: document.getElementById('startIntervalProBtn'),
-  startTriadBtn: document.getElementById('startTriadBtn'),
   openSandboxBtn: document.getElementById('openSandboxBtn'),
   openHeatmapBtn: document.getElementById('openHeatmapBtn'),
   menuSettingsBtn: document.getElementById('menuSettingsBtn'),
 
   drillView: document.getElementById('drillView'),
+  promptStrip: document.getElementById('promptStrip'),
   promptTarget: document.getElementById('promptTarget'),
   feedbackInline: document.getElementById('feedbackInline'),
   replaySoundBtn: document.getElementById('replaySoundBtn'),
   nextBtn: document.getElementById('nextBtn'),
-  proStepper: document.getElementById('proStepper'),
   fretboardFit: document.getElementById('fretboardFit'),
   fretboardSvg: document.getElementById('fretboardSvg'),
   answerKeypad: document.getElementById('answerKeypad'),
-  proConfirmBar: document.getElementById('proConfirmBar'),
-  proConfirmSummary: document.getElementById('proConfirmSummary'),
-  proEditBtn: document.getElementById('proEditBtn'),
-  proConfirmBtn: document.getElementById('proConfirmBtn'),
-  triadActionBar: document.getElementById('triadActionBar'),
-  triadStatusText: document.getElementById('triadStatusText'),
-  triadShowBtn: document.getElementById('triadShowBtn'),
-  triadClearBtn: document.getElementById('triadClearBtn'),
-  triadConfirmBtn: document.getElementById('triadConfirmBtn'),
   finderHint: document.getElementById('finderHint'),
 
   heatmapView: document.getElementById('heatmapView'),
-  sandboxView: document.getElementById('sandboxView'),
-  sandboxFit: document.getElementById('sandboxFit'),
-  heatmapSummary: document.getElementById('heatmapSummary'),
-  heatmapInspect: document.getElementById('heatmapInspect'),
-  heatmapLegend: document.getElementById('heatmapLegend'),
-  progressFilterBar: document.getElementById('progressFilterBar'),
-  heatmapBoardCard: document.getElementById('heatmapBoardCard'),
+  progressFilterTabs: document.getElementById('progressFilterTabs'),
+  progressSummaryText: document.getElementById('progressSummaryText'),
+  progressSubText: document.getElementById('progressSubText'),
+  heatmapCard: document.getElementById('heatmapCard'),
   heatmapFit: document.getElementById('heatmapFit'),
   heatmapSvg: document.getElementById('heatmapSvg'),
   confusionPanel: document.getElementById('confusionPanel'),
   confusionList: document.getElementById('confusionList'),
-  intervalStatsGrid: document.getElementById('intervalStatsGrid'),
-  heatmapBackupBtn: document.getElementById('heatmapBackupBtn'),
-  heatmapRestoreBtn: document.getElementById('heatmapRestoreBtn'),
-  heatmapResetBtn: document.getElementById('heatmapResetBtn'),
-
+  backupExportBtn: document.getElementById('backupExportBtn'),
+  backupImportBtn: document.getElementById('backupImportBtn'),
+  resetAllStatsBtn: document.getElementById('resetAllStatsBtn'),
   restoreFileInput: document.getElementById('restoreFileInput'),
+
+  sandboxView: document.getElementById('sandboxView'),
+  sandboxFit: document.getElementById('sandboxFit'),
 
   settingsBackdrop: document.getElementById('settingsBackdrop'),
   settingsDrawer: document.getElementById('settingsDrawer'),
   closeSettingsBtn: document.getElementById('closeSettingsBtn'),
   doneSettingsBtn: document.getElementById('doneSettingsBtn'),
   resetSettingsBtn: document.getElementById('resetSettingsBtn'),
+
   settingTuning: document.getElementById('settingTuning'),
   rangeModeHint: document.getElementById('rangeModeHint'),
   settingMinFret: document.getElementById('settingMinFret'),
@@ -221,25 +153,70 @@ const el = {
   rangePresetChips: document.getElementById('rangePresetChips'),
   settingStrings: document.getElementById('settingStrings'),
   settingAccidentals: document.getElementById('settingAccidentals'),
+
   settingIntervalDirection: document.getElementById('settingIntervalDirection'),
-  intervalPresetChips: document.getElementById('intervalPresetChips'),
+  settingIntervalPresets: document.getElementById('settingIntervalPresets'),
   settingIntervals: document.getElementById('settingIntervals'),
+  settingIntervalProBlind: document.getElementById('settingIntervalProBlind'),
+  settingIntervalProCompound: document.getElementById('settingIntervalProCompound'),
+
   settingTriadQualities: document.getElementById('settingTriadQualities'),
   settingTriadInversions: document.getElementById('settingTriadInversions'),
-  settingTriadHighlight: document.getElementById('settingTriadHighlight'),
-  settingProBlind: document.getElementById('settingProBlind'),
+  settingTriadChainMode: document.getElementById('settingTriadChainMode'),
+  settingTriadSpread: document.getElementById('settingTriadSpread'),
+  settingTriadNoTrainingWheels: document.getElementById('settingTriadNoTrainingWheels'),
+
   settingDailyGoal: document.getElementById('settingDailyGoal'),
-  settingSmartDrilling: document.getElementById('settingSmartDrilling'),
-  settingWakeLock: document.getElementById('settingWakeLock'),
   settingSpecifyString: document.getElementById('settingSpecifyString'),
   settingLeftHanded: document.getElementById('settingLeftHanded'),
   settingSound: document.getElementById('settingSound'),
-  settingHaptics: document.getElementById('settingHaptics'),
   settingAutoAdvance: document.getElementById('settingAutoAdvance'),
-  settingsBackupBtn: document.getElementById('settingsBackupBtn'),
-  settingsRestoreBtn: document.getElementById('settingsRestoreBtn'),
-  settingsResetAnalyticsBtn: document.getElementById('settingsResetAnalyticsBtn'),
+  settingWeakSpotWeighting: document.getElementById('settingWeakSpotWeighting'),
+  settingWakeLock: document.getElementById('settingWakeLock'),
+  settingHaptics: document.getElementById('settingHaptics'),
+  settingReducedMotion: document.getElementById('settingReducedMotion'),
 };
+
+// =========================================================
+// HELPERS: ORIENTATION, HAPTICS, WAKE LOCK, ANIMATIONS
+// =========================================================
+function isPortraitPhone() {
+  return window.innerHeight > window.innerWidth && window.innerWidth < 768;
+}
+
+function getActiveFretRange() {
+  const vertical = isPortraitPhone();
+  if (vertical) {
+    return {
+      vertical: true,
+      minFret: Math.max(0, Math.min(5, settings.minFret)),
+      maxFret: Math.min(5, Math.max(settings.minFret, settings.maxFret)),
+    };
+  }
+  return {
+    vertical: false,
+    minFret: settings.minFret,
+    maxFret: settings.maxFret,
+  };
+}
+
+function pulseHaptic(ms = 12) {
+  if (!settings.hapticsEnabled) return;
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    navigator.vibrate(ms);
+  }
+}
+
+function applyReducedMotionClass() {
+  document.body.classList.toggle('reduced-motion', Boolean(settings.reducedMotion));
+}
+
+function triggerPromptAnimation(kind) {
+  if (settings.reducedMotion) return;
+  el.promptStrip.classList.remove('anim-correct', 'anim-wrong');
+  void el.promptStrip.offsetWidth;
+  el.promptStrip.classList.add(kind === 'correct' ? 'anim-correct' : 'anim-wrong');
+}
 
 const wakeLock = new WakeLockManager((isActive) => {
   el.wakeLockIndicator.classList.toggle('hidden', !isActive);
@@ -258,11 +235,8 @@ const sandbox = new SandboxController({
   pulseHaptic,
 });
 
-
 // =========================================================
-// PURE HASH-BASED NAVIGATION ROUTER
-// Uses real URL hashes (#menu, #drill/<mode>, #progress,
-// .../settings) and ZERO history.back()/history.go() calls.
+// PURE HASH ROUTER (NO history.back / history.go)
 // =========================================================
 function parseHash(rawHash = window.location.hash) {
   const clean = String(rawHash || '').replace(/^#\/?/, '').trim();
@@ -307,36 +281,17 @@ function buildHash(view, mode, drawer, sandboxTab = sandbox.getTab()) {
   return drawer ? `${base}/settings` : base;
 }
 
-function setDrawerVisible(open) {
-  drawerOpen = Boolean(open);
-  if (drawerOpen) populateSettingsUI();
+function setDrawerVisible(visible) {
+  drawerOpen = Boolean(visible);
   el.settingsBackdrop.classList.toggle('hidden', !drawerOpen);
   el.settingsDrawer.classList.toggle('hidden', !drawerOpen);
-}
-
-function updateMenuBadges() {
-  const { minFret, maxFret, vertical } = getActiveFretRange();
-  const orientLabel = vertical ? 'Portrait' : 'Landscape';
-  const accLabels = {
-    natural: 'Natural',
-    both: 'Sharps & Flats',
-    sharps: 'Sharps',
-    flats: 'Flats',
-  };
-  el.menuEnvBadge.textContent = `${orientLabel} · ${minFret}–${maxFret} · ${accLabels[settings.accidentalMode]}`;
-
-  const repsToday = getTodayReps(analytics);
-  const goal = settings.dailyGoal || 30;
-  el.menuDailyBadge.textContent = `Today: ${repsToday}/${goal}`;
-  el.menuDailyBadge.classList.toggle('goal-met', repsToday >= goal);
+  if (drawerOpen) populateSettingsUI();
 }
 
 function applyRoute(route) {
   const prevView = currentView;
   currentView = route.view;
-  syncViewportHeight();
 
-  // Toggle primary views
   el.menuView.classList.toggle('hidden', route.view !== 'menu');
   el.drillView.classList.toggle('hidden', route.view !== 'drill');
   el.heatmapView.classList.toggle('hidden', route.view !== 'heatmap');
@@ -346,7 +301,6 @@ function applyRoute(route) {
   el.topbarBrand.classList.toggle('hidden', route.view !== 'menu');
   el.topbarStats.classList.toggle('hidden', route.view !== 'drill');
 
-  // Toggle Settings drawer
   setDrawerVisible(route.drawer);
 
   if (route.view === 'menu') {
@@ -418,281 +372,8 @@ function showSandbox() {
   navigateTo('sandbox', settings.mode, false, sandbox.getTab());
 }
 
-function openDrawer() {
-  if (drawerOpen) return;
-  navigateTo(currentView, settings.mode, true);
-}
-
-function closeDrawer() {
-  if (!drawerOpen) return;
-  navigateTo(currentView, settings.mode, false);
-}
-
-function syncFromCurrentHash() {
-  applyRoute(parseHash(window.location.hash));
-}
-
 // =========================================================
-// DRILL FRETBOARD HELPER
-// =========================================================
-function renderDrillFretboard() {
-  const range = getActiveFretRange();
-  drawFretboardSvg(el.fretboardSvg, {
-    idPrefix: 'drill',
-    tuningKey: settings.tuning,
-    accidentalMode: settings.accidentalMode,
-    activeStrings: settings.activeStrings,
-    leftHanded: settings.leftHanded,
-    minFret: range.minFret,
-    maxFret: range.maxFret,
-    vertical: range.vertical,
-    markers: activeMarkers,
-    connector: activeConnector,
-    highlightStrings: activeHighlightStrings,
-    onFretClick: handleFretClick,
-    viewBoxTarget: viewBoxes.drill,
-  });
-  fitSvgToBox(el.fretboardSvg, el.fretboardFit, viewBoxes.drill);
-}
-
-// =========================================================
-// PROGRESS VIEW: MODE-FILTERED HEATMAP & CONFUSION MATRIX
-// =========================================================
-function getHeatmapDotStyle(rec) {
-  if (!rec || rec.attempts === 0) {
-    return {
-      color: 'rgba(111, 94, 120, 0.3)',
-      stroke: 'rgba(216, 238, 238, 0.25)',
-      textColor: 'rgba(216, 238, 238, 0.45)',
-      label: '·',
-      radiusScale: 0.72,
-    };
-  }
-  const acc = rec.correct / rec.attempts;
-  const avgMs = rec.totalMs / rec.attempts;
-  const pct = `${Math.round(acc * 100)}`;
-
-  if (acc < 0.65 || avgMs > 4600) {
-    return { color: '#e05a47', stroke: '#0c1322', textColor: '#ffffff', label: pct, radiusScale: 0.94 };
-  }
-  if (acc < 0.85 || avgMs > 2600) {
-    return { color: '#EAAA67', stroke: '#0c1322', textColor: '#0c1322', label: pct, radiusScale: 0.94 };
-  }
-  return { color: '#34d399', stroke: '#0c1322', textColor: '#0c1322', label: pct, radiusScale: 0.94 };
-}
-
-function renderProgressView() {
-  el.progressFilterBar.querySelectorAll('.seg-btn').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.filter === progressFilter);
-  });
-
-  const showConfusions = progressFilter === 'confusions';
-  el.heatmapBoardCard.classList.toggle('hidden', showConfusions);
-  el.heatmapLegend.classList.toggle('hidden', showConfusions);
-  el.confusionPanel.classList.toggle('hidden', !showConfusions);
-
-  if (showConfusions) {
-    renderConfusionPanel();
-  } else {
-    renderFilteredHeatmap(progressFilter);
-  }
-}
-
-function renderFilteredHeatmap(category) {
-  const range = getActiveFretRange();
-  const tuning = TUNINGS[settings.tuning];
-  const markers = [];
-
-  let totalAttempts = 0;
-  let totalCorrect = 0;
-  let practicedSpots = 0;
-
-  for (let s = 0; s < tuning.midis.length; s++) {
-    for (let f = range.minFret; f <= range.maxFret; f++) {
-      const rec = getFretStat(analytics, settings.tuning, s, f, category);
-      if (rec && rec.attempts > 0) {
-        totalAttempts += rec.attempts;
-        totalCorrect += rec.correct;
-        practicedSpots += 1;
-      }
-      markers.push({
-        stringIndex: s,
-        fret: f,
-        ...getHeatmapDotStyle(rec),
-      });
-    }
-  }
-
-  const catLabels = { all: 'All', notes: 'Notes', intervals: 'Intervals', triads: 'Triads' };
-  const totalSpots = tuning.midis.length * (range.maxFret - range.minFret + 1);
-  if (totalAttempts > 0) {
-    const overallAcc = Math.round((totalCorrect / totalAttempts) * 100);
-    el.heatmapSummary.textContent = `${catLabels[category]} (${range.minFret}–${range.maxFret}) · ${overallAcc}% · ${practicedSpots}/${totalSpots}`;
-  } else {
-    el.heatmapSummary.textContent = `${catLabels[category]} (${range.minFret}–${range.maxFret}) · No reps yet`;
-  }
-
-  drawFretboardSvg(el.heatmapSvg, {
-    idPrefix: 'heat',
-    tuningKey: settings.tuning,
-    accidentalMode: settings.accidentalMode,
-    activeStrings: settings.activeStrings,
-    leftHanded: settings.leftHanded,
-    minFret: range.minFret,
-    maxFret: range.maxFret,
-    vertical: range.vertical,
-    markers,
-    onFretClick: (s, fret) => {
-      pulseHaptic(10);
-      const midi = tuning.midis[s] + fret;
-      if (settings.soundEnabled) synth.playMidi(midi);
-
-      const sInfo = getStringInfo(tuning.midis, s, settings.accidentalMode);
-      const noteName = formatMidiNote(midi, settings.accidentalMode === 'natural' ? 'both' : settings.accidentalMode);
-      const rec = getFretStat(analytics, settings.tuning, s, fret, category);
-
-      if (!rec || rec.attempts === 0) {
-        el.heatmapInspect.textContent = `${sInfo.promptLabel} · Fret ${fret} (${noteName}) — no ${catLabels[category].toLowerCase()} reps yet`;
-      } else {
-        const acc = Math.round((rec.correct / rec.attempts) * 100);
-        const avgSec = (rec.totalMs / rec.attempts / 1000).toFixed(1);
-        el.heatmapInspect.textContent = `${sInfo.promptLabel} · Fret ${fret} (${noteName}) · ${acc}% (${rec.correct}/${rec.attempts}) · ${avgSec}s`;
-      }
-    },
-    viewBoxTarget: viewBoxes.heat,
-  });
-
-  fitSvgToBox(el.heatmapSvg, el.heatmapFit, viewBoxes.heat);
-}
-
-function renderConfusionPanel() {
-  const topConfusions = getTopIntervalConfusions(analytics, 6);
-  const totalIntAttempts = Object.values(analytics.intervals || {}).reduce((acc, r) => acc + (r.attempts || 0), 0);
-  const totalIntCorrect = Object.values(analytics.intervals || {}).reduce((acc, r) => acc + (r.correct || 0), 0);
-
-  el.heatmapSummary.textContent = totalIntAttempts > 0
-    ? `Interval Accuracy · ${Math.round((totalIntCorrect / totalIntAttempts) * 100)}% (${totalIntCorrect}/${totalIntAttempts})`
-    : 'Interval Stats · Practice intervals to populate';
-  el.heatmapInspect.textContent = 'Tracks exact mistakes across Identify Interval & Interval Pro.';
-
-  el.confusionList.innerHTML = '';
-  if (topConfusions.length === 0) {
-    const p = document.createElement('p');
-    p.className = 'empty-note';
-    p.textContent = 'No interval confusions logged yet — nice and clean!';
-    el.confusionList.append(p);
-  } else {
-    for (const item of topConfusions) {
-      const aDef = getIntervalBySemitones(item.actual);
-      const gDef = getIntervalBySemitones(item.guessed);
-      const row = document.createElement('div');
-      row.className = 'confusion-row';
-      row.innerHTML = `
-        <span class="confusion-pair">Played <strong>${aDef?.short || item.actual}</strong> → guessed <strong>${gDef?.short || item.guessed}</strong></span>
-        <span class="confusion-count">${item.count}×</span>
-      `;
-      el.confusionList.append(row);
-    }
-  }
-
-  el.intervalStatsGrid.innerHTML = '';
-  for (const item of INTERVALS) {
-    const rec = analytics.intervals?.[String(item.semitones)];
-    const card = document.createElement('div');
-    card.className = 'int-stat-card';
-    let valText = '—';
-
-    if (rec && rec.attempts > 0) {
-      const acc = rec.correct / rec.attempts;
-      valText = `${Math.round(acc * 100)}% (${rec.attempts})`;
-      if (acc >= 0.85) card.classList.add('st-good');
-      else if (acc >= 0.65) card.classList.add('st-mid');
-      else card.classList.add('st-weak');
-    }
-
-    card.innerHTML = `<span class="int-stat-name">${item.short}</span><span class="int-stat-val">${valText}</span>`;
-    el.intervalStatsGrid.append(card);
-  }
-}
-
-// =========================================================
-// BACKUP & RESTORE JSON
-// =========================================================
-function exportBackupJson() {
-  const payload = {
-    app: 'SingingBlade',
-    version: '4.0',
-    exportedAt: new Date().toISOString(),
-    settings,
-    analytics,
-  };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  const dateStamp = new Date().toISOString().slice(0, 10);
-  a.href = url;
-  a.download = `singingblade-backup-${dateStamp}.json`;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
-
-  if (currentView === 'heatmap') {
-    el.heatmapInspect.textContent = 'Backup downloaded (singingblade-backup JSON).';
-  }
-}
-
-function triggerRestoreJson() {
-  el.restoreFileInput.value = '';
-  el.restoreFileInput.click();
-}
-
-function handleRestoreFile(e) {
-  const file = e.target.files?.[0];
-  if (!file) return;
-
-  const reader = new FileReader();
-  reader.onload = () => {
-    try {
-      const parsed = JSON.parse(String(reader.result || '{}'));
-      if (parsed.settings && typeof parsed.settings === 'object') {
-        settings = sanitizeSettings(parsed.settings);
-        saveSettings(settings);
-      }
-      if (parsed.analytics && typeof parsed.analytics === 'object') {
-        analytics = normalizeAnalytics(parsed.analytics);
-        saveAnalytics(analytics);
-      }
-      populateSettingsUI();
-      updateMenuBadges();
-      if (currentView === 'heatmap') {
-        renderProgressView();
-        el.heatmapInspect.textContent = 'Backup restored successfully!';
-      } else if (currentView === 'drill') {
-        pickNextQuestion();
-      } else if (currentView === 'sandbox') {
-        sandbox.render();
-      }
-    } catch {
-      alert('Could not restore backup — please choose a valid SingingBlade JSON file.');
-    }
-  };
-  reader.readAsText(file);
-}
-
-function clearAnalyticsHistory() {
-  if (!window.confirm('Clear all saved fretboard heatmap, interval stats, and daily history?')) return;
-  analytics = createEmptyAnalytics();
-  saveAnalytics(analytics);
-  updateMenuBadges();
-  if (currentView === 'heatmap') {
-    renderProgressView();
-    el.heatmapInspect.textContent = 'Analytics history cleared.';
-  }
-}
-
-// =========================================================
-// QUIZ ENGINE (ALL 6 MODES)
+// DRILL ENGINE DISPATCHER
 // =========================================================
 function clearAutoAdvance() {
   if (autoAdvanceTimer !== null) {
@@ -708,1086 +389,346 @@ function setFeedback(text, tone = '') {
 }
 
 function updateStatsUI() {
-  const acc = stats.total > 0 ? ` (${Math.round((stats.correct / stats.total) * 100)}%)` : '';
-  el.statScore.textContent = `${stats.correct}/${stats.total}${acc}`;
-  el.statStreak.textContent = String(stats.streak);
+  el.statScore.textContent = `${session.correct}/${session.total}`;
+  el.statStreak.textContent = String(session.streak);
 }
 
-function getChromaticAccMode() {
-  return settings.accidentalMode === 'natural' ? 'both' : settings.accidentalMode;
+function updateMenuBadges() {
+  const range = getActiveFretRange();
+  const orient = range.vertical ? 'Portrait' : 'Landscape';
+  const accMap = {
+    natural: 'Natural Notes',
+    both: 'Sharps & Flats',
+    sharps: 'Sharps Only',
+    flats: 'Flats Only',
+  };
+  el.menuEnvBadge.textContent = `${orient} · Frets ${range.minFret}–${range.maxFret} · ${accMap[settings.accidentalMode] || 'Natural Notes'}`;
+
+  const daily = getDailyProgress(stats, settings.dailyGoal);
+  el.menuDailyGoalBadge.textContent = `Today: ${daily.repsToday}/${daily.goal}${daily.streak > 0 ? ` · 🔥${daily.streak}d` : ''}`;
 }
 
-function hideAllBottomControls() {
-  el.proStepper.classList.add('hidden');
-  el.answerKeypad.classList.add('hidden');
-  el.proConfirmBar.classList.add('hidden');
-  el.triadActionBar.classList.add('hidden');
-  el.finderHint.classList.add('hidden');
-}
-
-function renderNoteButtonsIntoKeypad(accMode, selectedPc, onPick) {
-  const container = el.answerKeypad;
-  container.innerHTML = '';
-  container.classList.remove('natural-only', 'chromatic', 'intervals-grid');
-
-  const isNatural = accMode === 'natural';
-  container.classList.add(isNatural ? 'natural-only' : 'chromatic');
-
-  const choices = getNoteChoices(accMode);
-  for (const choice of choices) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `note-btn${choice.isAccidental ? ' accidental' : ' natural'}${selectedPc === choice.pitchClass ? ' selected' : ''}`;
-    btn.dataset.pc = String(choice.pitchClass);
-
-    if (choice.label.includes('/')) {
-      const [sharpPart, flatPart] = choice.label.split('/');
-      const top = document.createElement('span');
-      top.textContent = sharpPart;
-      const bot = document.createElement('span');
-      bot.className = 'acc-bot';
-      bot.textContent = flatPart;
-      btn.append(top, bot);
-    } else {
-      btn.textContent = choice.label;
-    }
-
-    btn.addEventListener('click', () => onPick(choice.pitchClass, btn));
-    container.append(btn);
-  }
-}
-
-function renderIntervalButtonsIntoKeypad(selectedSemitones, onPick) {
-  const container = el.answerKeypad;
-  container.innerHTML = '';
-  container.classList.remove('natural-only', 'chromatic', 'intervals-grid');
-  container.classList.add('intervals-grid');
-
-  const choices = getIntervalChoices(settings.activeIntervals);
-  const portraitCols = choices.length <= 6 ? choices.length : Math.ceil(choices.length / 2);
-  container.style.setProperty('--interval-cols-portrait', String(portraitCols));
-  container.style.setProperty('--interval-cols-wide', String(choices.length));
-
-  const perfectSet = new Set([5, 7, 12]);
-  for (const item of choices) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `note-btn interval-key${perfectSet.has(item.semitones) ? ' perfect-key' : ''}${selectedSemitones === item.semitones ? ' selected' : ''}`;
-    btn.dataset.semitones = String(item.semitones);
-    btn.title = item.name;
-    btn.textContent = item.short;
-    btn.addEventListener('click', () => onPick(item.semitones, btn));
-    container.append(btn);
-  }
-}
-
-function renderAnswerKeypad() {
-  hideAllBottomControls();
-
-  if (settings.mode === 'find' || settings.mode === 'intervalFind') {
-    el.finderHint.classList.remove('hidden');
-    el.finderHint.textContent = settings.mode === 'intervalFind'
-      ? 'Gold R = Root. Tap any active fret forming the target interval.'
-      : 'Tap the matching fret on the fretboard above.';
-  } else if (settings.mode === 'identify') {
-    el.answerKeypad.classList.remove('hidden');
-    renderNoteButtonsIntoKeypad(settings.accidentalMode, null, handleNoteGuess);
-  } else if (settings.mode === 'intervalIdentify') {
-    el.answerKeypad.classList.remove('hidden');
-    renderIntervalButtonsIntoKeypad(null, handleIntervalGuess);
-  } else if (settings.mode === 'intervalPro') {
-    renderIntervalProUI();
-  } else if (settings.mode === 'triadTrainer') {
-    el.triadActionBar.classList.remove('hidden');
-    updateTriadActionBar();
-  }
-
-  requestAnimationFrame(() => fitSvgToBox(el.fretboardSvg, el.fretboardFit, viewBoxes.drill));
-}
-
-function logAnalyticsOnce(isFirstTryCorrect, fretPositions = [], intervalSemitones = null) {
-  if (analyticsLoggedForQuestion) return;
-  analyticsLoggedForQuestion = true;
-
-  recordPracticeAttempt(analytics, {
-    tuning: settings.tuning,
-    mode: settings.mode,
-    isFirstTryCorrect,
-    elapsedMs: performance.now() - questionStartTime,
-    fretPositions,
-    intervalSemitones,
+function renderDrillFretboard() {
+  const range = getActiveFretRange();
+  drawFretboardSvg(el.fretboardSvg, {
+    idPrefix: 'drill',
+    tuningKey: settings.tuning,
+    accidentalMode: settings.accidentalMode,
+    activeStrings: settings.activeStrings,
+    leftHanded: settings.leftHanded,
+    minFret: range.minFret,
+    maxFret: range.maxFret,
+    vertical: range.vertical,
+    markers: currentQuestion?.markers || [],
+    connector: currentQuestion?.connector || null,
+    highlightStrings: currentQuestion?.highlightStrings || null,
+    onFretClick: handleDrillFretTap,
+    viewBoxTarget: viewBoxes.drill,
   });
+  fitSvgToBox(el.fretboardSvg, el.fretboardFit, viewBoxes.drill);
+}
+
+function renderDrillKeypad() {
+  const range = getActiveFretRange();
+  const mode = settings.mode;
+  const usesNeckOnly = mode === 'find' || mode === 'intervalFind' || mode === 'triad' || mode === 'seventhShell';
+
+  el.answerKeypad.classList.toggle('hidden', usesNeckOnly);
+  el.finderHint.classList.toggle('hidden', !usesNeckOnly);
+
+  if (usesNeckOnly) {
+    el.answerKeypad.innerHTML = '';
+    if (mode === 'triad') el.finderHint.textContent = 'Tap the 3 triad notes on the target string set.';
+    else if (mode === 'seventhShell') el.finderHint.textContent = 'Tap the 3 shell tones (R, 3rd, 7th) on the highlighted strings.';
+    else el.finderHint.textContent = 'Tap the matching fret on the fretboard above.';
+    return;
+  }
+
+  if (mode === 'identify') {
+    renderNoteKeypad(el.answerKeypad, settings, (pc, btn) => {
+      handleNoteKeypadGuess(buildModeCtx(), pc, btn);
+    });
+  } else if (mode === 'intervalId' || mode === 'intervalPro') {
+    renderIntervalKeypad(el.answerKeypad, settings, range, currentQuestion, {
+      onIntervalIdGuess: (semi, btn) => handleIntervalIdGuess(buildModeCtx(), semi, btn),
+      onProSelectionChange: () => pulseHaptic(8),
+      onProConfirm: (btn) => handleIntervalProConfirm(buildModeCtx(), btn),
+    });
+  } else if (mode === 'reverseTriad') {
+    renderReverseTriadKeypad(el.answerKeypad, settings, currentQuestion, {
+      onSelectionChange: () => pulseHaptic(8),
+      onConfirm: (btn) => handleReverseTriadConfirm(buildModeCtx(), btn),
+    });
+  } else if (mode === 'scaleId') {
+    renderScaleIdKeypad(el.answerKeypad, (scaleKey, btn) => {
+      handleScaleIdGuess(buildModeCtx(), scaleKey, btn);
+    });
+  }
+}
+
+function buildModeCtx() {
+  return {
+    settings,
+    stats,
+    activeRange: getActiveFretRange(),
+    prevQuestion: currentQuestion,
+    question: currentQuestion,
+    synth,
+    setFeedback,
+    renderBoard: renderDrillFretboard,
+    markCorrect: ({ buttonEl = null, feedback = '', markers = null, connector = null, cells = [] }) => {
+      isLocked = true;
+      pulseHaptic(14);
+      triggerPromptAnimation('correct');
+      if (buttonEl) buttonEl.classList.add('correct');
+
+      const elapsedMs = Date.now() - questionStartMs;
+      session.total += 1;
+      if (!questionFailedOnce) {
+        session.correct += 1;
+        session.streak += 1;
+      } else {
+        session.streak = 0;
+      }
+      updateStatsUI();
+
+      for (const c of cells) {
+        recordFretAttempt(stats, {
+          stringIndex: c.stringIndex,
+          fret: c.fret,
+          correct: !questionFailedOnce,
+          elapsedMs,
+          mode: settings.mode,
+        });
+      }
+      recordDailyRep(stats, settings.dailyGoal);
+      saveStats(stats);
+
+      if (markers && currentQuestion) currentQuestion.markers = markers;
+      if (connector !== undefined && currentQuestion) currentQuestion.connector = connector;
+      renderDrillFretboard();
+      setFeedback(feedback, 'is-correct');
+
+      if (settings.autoAdvance) {
+        autoAdvanceTimer = setTimeout(pickNextQuestion, settings.autoAdvanceMs);
+      }
+    },
+    markWrong: ({ buttonEl = null, feedback = '', markers = null, connector = undefined }) => {
+      questionFailedOnce = true;
+      pulseHaptic([12, 30, 12]);
+      triggerPromptAnimation('wrong');
+      if (buttonEl) {
+        buttonEl.classList.remove('wrong');
+        void buttonEl.offsetWidth;
+        buttonEl.classList.add('wrong');
+      }
+      if (markers && currentQuestion) currentQuestion.markers = markers;
+      if (connector !== undefined && currentQuestion) currentQuestion.connector = connector;
+      renderDrillFretboard();
+      setFeedback(feedback, 'is-wrong');
+    },
+  };
 }
 
 function pickNextQuestion() {
   clearAutoAdvance();
-  synth.stopPending();
   isLocked = false;
   questionFailedOnce = false;
-  analyticsLoggedForQuestion = false;
-  questionStartTime = performance.now();
-  activeMarkers = [];
-  activeConnector = null;
-  activeHighlightStrings = null;
-  triadSelections = [];
-  proState = { step: 1, rootPc: null, targetPc: null, semitones: null, checks: null };
+  questionStartMs = Date.now();
+  el.promptStrip.classList.remove('anim-correct', 'anim-wrong');
   setFeedback('');
 
-  const activeRange = getActiveFretRange();
-  const rangedSettings = {
-    ...settings,
-    minFret: activeRange.minFret,
-    maxFret: activeRange.maxFret,
-  };
+  const ctx = buildModeCtx();
+  const mode = settings.mode;
 
-  if (settings.mode === 'identify' || settings.mode === 'find') {
-    pickNoteQuestion(rangedSettings);
-  } else if (
-    settings.mode === 'intervalIdentify' ||
-    settings.mode === 'intervalFind' ||
-    settings.mode === 'intervalPro'
-  ) {
-    pickIntervalQuestion(rangedSettings);
-  } else if (settings.mode === 'triadTrainer') {
-    pickTriadQuestion(rangedSettings);
+  if (mode === 'identify' || mode === 'find') {
+    currentQuestion = pickNoteQuestion(ctx);
+  } else if (mode === 'intervalId' || mode === 'intervalFind' || mode === 'intervalPro') {
+    currentQuestion = pickIntervalQuestion(ctx);
+  } else if (mode === 'triad' || mode === 'reverseTriad') {
+    currentQuestion = pickTriadQuestion(ctx);
+  } else if (mode === 'seventhShell') {
+    currentQuestion = pickSeventhShellQuestion(ctx);
+  } else if (mode === 'scaleId') {
+    currentQuestion = pickScaleIdQuestion(ctx);
   }
 
-  renderAnswerKeypad();
-}
-
-// ---------- NOTE MODES ----------
-function pickNoteQuestion(rangedSettings) {
-  const pool = buildQuestionPool(rangedSettings);
-  if (pool.length === 0) {
-    currentQuestion = null;
-    el.promptTarget.textContent = 'No matching notes in range';
-    setFeedback('Adjust fret range or notes in ⚙️ Settings');
-    renderDrillFretboard();
-    return;
-  }
-
-  let filtered = pool;
-  if (pool.length > 1 && currentQuestion) {
-    const noRepeat = pool.filter((c) => {
-      if (settings.mode === 'identify' && currentQuestion.type === 'identify') {
-        return !(c.stringIndex === currentQuestion.stringIndex && c.fret === currentQuestion.fret);
-      }
-      if (settings.mode === 'find' && currentQuestion.type === 'find') {
-        return !(
-          c.pitchClass === currentQuestion.targetPitchClass &&
-          (!settings.specifyString || c.stringIndex === currentQuestion.targetStringIndex)
-        );
-      }
-      return true;
-    });
-    if (noRepeat.length > 0) filtered = noRepeat;
-  }
-
-  const candidate = pickWeightedItem(filtered, settings.smartDrilling, (pos) =>
-    getFretWeaknessWeight(analytics, settings.tuning, pos.stringIndex, pos.fret)
-  );
-  const tuning = TUNINGS[settings.tuning];
-
-  if (settings.mode === 'identify') {
-    currentQuestion = {
-      type: 'identify',
-      stringIndex: candidate.stringIndex,
-      fret: candidate.fret,
-      midi: candidate.midi,
-      pitchClass: candidate.pitchClass,
-    };
-
-    const sInfo = getStringInfo(tuning.midis, candidate.stringIndex, settings.accidentalMode);
-    el.promptTarget.textContent = `${sInfo.promptLabel} · ${candidate.fret === 0 ? 'Open' : `Fret ${candidate.fret}`}`;
-
-    activeMarkers = [
-      { stringIndex: candidate.stringIndex, fret: candidate.fret, color: '#D8EEEE', label: '?' },
-    ];
-    renderDrillFretboard();
-    if (settings.soundEnabled) synth.playMidi(candidate.midi);
-  } else {
-    currentQuestion = {
-      type: 'find',
-      targetPitchClass: candidate.pitchClass,
-      targetStringIndex: settings.specifyString ? candidate.stringIndex : null,
-      sampleMidi: candidate.midi,
-      sampleFret: candidate.fret,
-      sampleStringIndex: candidate.stringIndex,
-    };
-
-    const noteName = formatPitchClass(candidate.pitchClass, settings.accidentalMode);
-    if (settings.specifyString) {
-      const sInfo = getStringInfo(tuning.midis, candidate.stringIndex, settings.accidentalMode);
-      el.promptTarget.textContent = `Find ${noteName} · ${sInfo.promptLabel}`;
-    } else {
-      el.promptTarget.textContent = `Find ${noteName} · any active string`;
-    }
-    renderDrillFretboard();
-  }
-}
-
-function handleNoteGuess(guessedPc, buttonEl) {
-  if (!currentQuestion || currentQuestion.type !== 'identify' || isLocked) return;
-
-  synth.ensureContext();
-  pulseHaptic(10);
-  const targetPc = currentQuestion.pitchClass;
-  const noteName = formatPitchClass(targetPc, settings.accidentalMode);
-
-  if (guessedPc === targetPc) {
-    isLocked = true;
-    buttonEl.classList.add('correct');
-    recordSessionOutcome();
-    logAnalyticsOnce(!questionFailedOnce, [
-      { stringIndex: currentQuestion.stringIndex, fret: currentQuestion.fret },
-    ]);
-
-    activeMarkers = [
-      { stringIndex: currentQuestion.stringIndex, fret: currentQuestion.fret, color: '#34d399', label: noteName },
-    ];
-    renderDrillFretboard();
-    setFeedback(`Correct! ${noteName}`, 'is-correct');
-
-    if (settings.soundEnabled) synth.playMidi(currentQuestion.midi);
-    scheduleAutoAdvance();
-  } else {
-    questionFailedOnce = true;
-    logAnalyticsOnce(false, [
-      { stringIndex: currentQuestion.stringIndex, fret: currentQuestion.fret },
-    ]);
-    buttonEl.classList.add('wrong');
-    setFeedback(`Not ${formatPitchClass(guessedPc, settings.accidentalMode)} — try again`, 'is-wrong');
-  }
-}
-
-// ---------- INTERVAL MODES ----------
-function pickIntervalQuestion(rangedSettings) {
-  const poolMap = buildIntervalQuestionMap(rangedSettings);
-  const availableSemitones = [...poolMap.keys()];
-
-  if (availableSemitones.length === 0) {
-    currentQuestion = null;
-    el.promptTarget.textContent = 'No playable intervals in current range';
-    setFeedback('Enable more strings, frets, or intervals in ⚙️ Settings');
-    renderDrillFretboard();
-    return;
-  }
-
-  let semitoneCandidates = availableSemitones;
-  if (availableSemitones.length > 1 && currentQuestion?.semitones) {
-    const others = availableSemitones.filter((s) => s !== currentQuestion.semitones);
-    if (others.length > 0) semitoneCandidates = others;
-  }
-
-  const chosenSemitones = pickWeightedItem(semitoneCandidates, settings.smartDrilling, (s) =>
-    getIntervalWeaknessWeight(analytics, s)
-  );
-  const pairs = poolMap.get(chosenSemitones);
-
-  let pairCandidates = pairs;
-  if (pairs.length > 1 && currentQuestion?.root) {
-    const diffRoot = pairs.filter(
-      (p) => !(p.root.stringIndex === currentQuestion.root.stringIndex && p.root.fret === currentQuestion.root.fret)
-    );
-    if (diffRoot.length > 0) pairCandidates = diffRoot;
-  }
-
-  const pair = pickWeightedItem(pairCandidates, settings.smartDrilling, (p) => {
-    const w1 = getFretWeaknessWeight(analytics, settings.tuning, p.root.stringIndex, p.root.fret);
-    const w2 = getFretWeaknessWeight(analytics, settings.tuning, p.target.stringIndex, p.target.fret);
-    return (w1 + w2) / 2;
-  });
-
-  const intervalDef = getIntervalBySemitones(pair.semitones);
-  const spelled = spellIntervalNotes(pair.root.midi, pair.signedSemitones, settings.accidentalMode);
-  const dirWord = pair.direction === 'asc' ? 'above' : 'below';
-  const dirTag = pair.direction === 'asc' ? 'Asc' : 'Desc';
-
-  if (settings.mode === 'intervalIdentify') {
-    currentQuestion = {
-      type: 'intervalIdentify',
-      root: pair.root,
-      target: pair.target,
-      semitones: pair.semitones,
-      signedSemitones: pair.signedSemitones,
-      direction: pair.direction,
-      spelled,
-    };
-
-    el.promptTarget.textContent = `Identify Interval · ${dirTag} (R → ?)`;
-    activeConnector = { from: pair.root, to: pair.target, color: '#CC7044' };
-    activeMarkers = [
-      { stringIndex: pair.root.stringIndex, fret: pair.root.fret, color: '#EAAA67', label: 'R' },
-      { stringIndex: pair.target.stringIndex, fret: pair.target.fret, color: '#D8EEEE', label: '?' },
-    ];
-    renderDrillFretboard();
-    if (settings.soundEnabled) synth.playInterval(pair.root.midi, pair.target.midi, 330, false);
-  } else if (settings.mode === 'intervalFind') {
-    currentQuestion = {
-      type: 'intervalFind',
-      root: pair.root,
-      sampleTarget: pair.target,
-      semitones: pair.semitones,
-      signedSemitones: pair.signedSemitones,
-      direction: pair.direction,
-      expectedMidi: pair.root.midi + pair.signedSemitones,
-      spelled,
-    };
-
-    el.promptTarget.textContent = `Find ${intervalDef.short} (${intervalDef.name}) ${dirWord} R (${spelled.rootName})`;
-    activeMarkers = [
-      { stringIndex: pair.root.stringIndex, fret: pair.root.fret, color: '#EAAA67', label: 'R' },
-    ];
-    renderDrillFretboard();
-    if (settings.soundEnabled) synth.playMidi(pair.root.midi);
-  } else if (settings.mode === 'intervalPro') {
-    currentQuestion = {
-      type: 'intervalPro',
-      root: pair.root,
-      target: pair.target,
-      semitones: pair.semitones,
-      signedSemitones: pair.signedSemitones,
-      direction: pair.direction,
-      spelled,
-    };
-
-    proState = { step: 1, rootPc: null, targetPc: null, semitones: null, checks: null };
-    if (settings.proBlindMode) {
-      activeConnector = null;
-      activeMarkers = [
-        { stringIndex: pair.root.stringIndex, fret: pair.root.fret, color: '#EAAA67', label: 'R' },
-      ];
-    } else {
-      activeConnector = { from: pair.root, to: pair.target, color: '#CC7044' };
-      activeMarkers = [
-        { stringIndex: pair.root.stringIndex, fret: pair.root.fret, color: '#EAAA67', label: 'R' },
-        { stringIndex: pair.target.stringIndex, fret: pair.target.fret, color: '#D8EEEE', label: '2' },
-      ];
-    }
-    renderDrillFretboard();
-    if (settings.soundEnabled) synth.playInterval(pair.root.midi, pair.target.midi, 330, true);
-  }
-}
-
-function handleIntervalGuess(guessedSemitones, buttonEl) {
-  if (!currentQuestion || currentQuestion.type !== 'intervalIdentify' || isLocked) return;
-
-  synth.ensureContext();
-  pulseHaptic(10);
-  const targetDef = getIntervalBySemitones(currentQuestion.semitones);
-  const guessedDef = getIntervalBySemitones(guessedSemitones);
-
-  if (guessedSemitones === currentQuestion.semitones) {
-    isLocked = true;
-    buttonEl.classList.add('correct');
-    recordSessionOutcome();
-    logAnalyticsOnce(!questionFailedOnce, [currentQuestion.root, currentQuestion.target], currentQuestion.semitones);
-
-    const { rootName, targetName } = currentQuestion.spelled;
-    activeConnector = { from: currentQuestion.root, to: currentQuestion.target, color: '#34d399' };
-    activeMarkers = [
-      { stringIndex: currentQuestion.root.stringIndex, fret: currentQuestion.root.fret, color: '#EAAA67', label: rootName },
-      { stringIndex: currentQuestion.target.stringIndex, fret: currentQuestion.target.fret, color: '#34d399', label: targetDef.short },
-    ];
-    renderDrillFretboard();
-    setFeedback(`Correct! ${targetDef.name} (${rootName} → ${targetName})`, 'is-correct');
-
-    if (settings.soundEnabled) synth.playInterval(currentQuestion.root.midi, currentQuestion.target.midi, 180, true);
-    scheduleAutoAdvance();
-  } else {
-    questionFailedOnce = true;
-    logAnalyticsOnce(false, [currentQuestion.root, currentQuestion.target], currentQuestion.semitones);
-    recordIntervalConfusion(analytics, currentQuestion.semitones, guessedSemitones);
-    buttonEl.classList.add('wrong');
-    setFeedback(`Not ${guessedDef.name} — try again`, 'is-wrong');
-  }
-}
-
-// ---------- INTERVAL PRO (3 STEPS + CONFIRMATION) ----------
-function renderIntervalProUI() {
-  hideAllBottomControls();
-  if (!currentQuestion || currentQuestion.type !== 'intervalPro') return;
-
-  el.proStepper.classList.remove('hidden');
-  const accMode = getChromaticAccMode();
-  const dirTag = currentQuestion.direction === 'asc' ? 'Asc' : 'Desc';
-  const blindTag = settings.proBlindMode ? ' · Ear' : '';
-
-  const rootText = proState.rootPc !== null ? formatPitchClass(proState.rootPc, accMode) : '—';
-  const targetText = proState.targetPc !== null ? formatPitchClass(proState.targetPc, accMode) : '—';
-  const intText = proState.semitones !== null ? (getIntervalBySemitones(proState.semitones)?.short || '—') : '—';
-  const allFilled = proState.rootPc !== null && proState.targetPc !== null && proState.semitones !== null;
-
-  const stepDefs = [
-    { num: 1, label: `1. R: ${rootText}`, filled: proState.rootPc !== null, status: proState.checks ? (proState.checks.root ? 'step-ok' : 'step-err') : '' },
-    { num: 2, label: `2. 2nd: ${targetText}`, filled: proState.targetPc !== null, status: proState.checks ? (proState.checks.target ? 'step-ok' : 'step-err') : '' },
-    { num: 3, label: `3. Int: ${intText}`, filled: proState.semitones !== null, status: proState.checks ? (proState.checks.interval ? 'step-ok' : 'step-err') : '' },
-    { num: 4, label: '4. Confirm', filled: allFilled, status: isLocked ? 'step-ok' : '' },
-  ];
-
-  el.proStepper.innerHTML = '';
-  for (const s of stepDefs) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `step-pill${proState.step === s.num ? ' active' : ''}${s.filled ? ' filled' : ''}${s.status ? ` ${s.status}` : ''}`;
-    btn.textContent = s.label;
-    btn.disabled = isLocked || (s.num === 4 && !allFilled);
-    btn.addEventListener('click', () => {
-      if (isLocked) return;
-      proState.step = s.num;
-      renderIntervalProUI();
-    });
-    el.proStepper.append(btn);
-  }
-
-  if (proState.step === 1) {
-    el.promptTarget.textContent = `Interval Pro (${dirTag}${blindTag}) · Step 1/3: Root (R)`;
-    el.answerKeypad.classList.remove('hidden');
-    renderNoteButtonsIntoKeypad(accMode, proState.rootPc, (pc) => {
-      if (isLocked) return;
-      synth.ensureContext();
-      pulseHaptic(8);
-      proState.rootPc = pc;
-      if (proState.checks) proState.checks.root = pc === currentQuestion.root.pitchClass;
-      if (proState.targetPc === null) proState.step = 2;
-      else if (proState.semitones === null) proState.step = 3;
-      else proState.step = 4;
-      renderIntervalProUI();
-    });
-  } else if (proState.step === 2) {
-    el.promptTarget.textContent = `Interval Pro (${dirTag}${blindTag}) · Step 2/3: 2nd Note`;
-    el.answerKeypad.classList.remove('hidden');
-    renderNoteButtonsIntoKeypad(accMode, proState.targetPc, (pc) => {
-      if (isLocked) return;
-      synth.ensureContext();
-      pulseHaptic(8);
-      proState.targetPc = pc;
-      if (proState.checks) proState.checks.target = pc === currentQuestion.target.pitchClass;
-      if (proState.semitones === null) proState.step = 3;
-      else proState.step = 4;
-      renderIntervalProUI();
-    });
-  } else if (proState.step === 3) {
-    el.promptTarget.textContent = `Interval Pro (${dirTag}${blindTag}) · Step 3/3: Interval`;
-    el.answerKeypad.classList.remove('hidden');
-    renderIntervalButtonsIntoKeypad(proState.semitones, (semi) => {
-      if (isLocked) return;
-      synth.ensureContext();
-      pulseHaptic(8);
-      proState.semitones = semi;
-      if (proState.checks) proState.checks.interval = semi === currentQuestion.semitones;
-      proState.step = 4;
-      renderIntervalProUI();
-    });
-  } else {
-    el.promptTarget.textContent = `Interval Pro (${dirTag}) · Confirm Your 3 Selections`;
-    el.proConfirmBar.classList.remove('hidden');
-
-    const intDef = getIntervalBySemitones(proState.semitones);
-    el.proConfirmSummary.innerHTML = '';
-    const items = [
-      { k: 'Root', v: rootText },
-      { k: '2nd', v: targetText },
-      { k: 'Interval', v: intDef ? `${intDef.short} (${intDef.name})` : '—' },
-    ];
-    for (const item of items) {
-      const chip = document.createElement('span');
-      chip.className = 'confirm-chip';
-      chip.innerHTML = `${item.k}: <strong>${item.v}</strong>`;
-      el.proConfirmSummary.append(chip);
-    }
-    el.proConfirmBtn.disabled = isLocked || !allFilled;
-    el.proEditBtn.disabled = isLocked;
-  }
-
-  requestAnimationFrame(() => fitSvgToBox(el.fretboardSvg, el.fretboardFit, viewBoxes.drill));
-}
-
-function handleIntervalProConfirm() {
-  if (!currentQuestion || currentQuestion.type !== 'intervalPro' || isLocked) return;
-  if (proState.rootPc === null || proState.targetPc === null || proState.semitones === null) return;
-
-  synth.ensureContext();
-  pulseHaptic(14);
-  const rootOk = proState.rootPc === currentQuestion.root.pitchClass;
-  const targetOk = proState.targetPc === currentQuestion.target.pitchClass;
-  const intervalOk = proState.semitones === currentQuestion.semitones;
-
-  proState.checks = { root: rootOk, target: targetOk, interval: intervalOk };
-  const { rootName, targetName } = currentQuestion.spelled;
-  const trueInt = getIntervalBySemitones(currentQuestion.semitones);
-
-  if (rootOk && targetOk && intervalOk) {
-    isLocked = true;
-    recordSessionOutcome();
-    logAnalyticsOnce(!questionFailedOnce, [currentQuestion.root, currentQuestion.target], currentQuestion.semitones);
-
-    activeConnector = { from: currentQuestion.root, to: currentQuestion.target, color: '#34d399' };
-    activeMarkers = [
-      { stringIndex: currentQuestion.root.stringIndex, fret: currentQuestion.root.fret, color: '#34d399', label: rootName },
-      { stringIndex: currentQuestion.target.stringIndex, fret: currentQuestion.target.fret, color: '#34d399', label: targetName },
-    ];
-    renderDrillFretboard();
-    renderIntervalProUI();
-    setFeedback(`Nailed it! ${rootName} → ${targetName} (${trueInt.name})`, 'is-correct');
-
-    if (settings.soundEnabled) synth.playInterval(currentQuestion.root.midi, currentQuestion.target.midi, 200, true);
-    scheduleAutoAdvance();
-  } else {
-    questionFailedOnce = true;
-    logAnalyticsOnce(false, [currentQuestion.root, currentQuestion.target], currentQuestion.semitones);
-    if (!intervalOk) recordIntervalConfusion(analytics, currentQuestion.semitones, proState.semitones);
-
-    const wrongParts = [];
-    if (!rootOk) wrongParts.push('Root');
-    if (!targetOk) wrongParts.push('2nd Note');
-    if (!intervalOk) wrongParts.push('Interval');
-
-    if (!rootOk) proState.step = 1;
-    else if (!targetOk) proState.step = 2;
-    else proState.step = 3;
-
-    setFeedback(`Check ${wrongParts.join(', ')} — fix & re-confirm`, 'is-wrong');
-    renderIntervalProUI();
-  }
-}
-
-// ---------- TRIAD TRAINER ----------
-function pickTriadQuestion(rangedSettings) {
-  const pool = buildTriadQuestionPool(rangedSettings);
-  if (pool.length === 0) {
-    currentQuestion = null;
-    el.promptTarget.textContent = 'No playable triads in current range';
-    setFeedback('Enable 3 adjacent strings or widen range in ⚙️ Settings');
-    renderDrillFretboard();
-    return;
-  }
-
-  let candidates = pool;
-  if (pool.length > 1 && currentQuestion?.type === 'triadTrainer') {
-    const noRepeat = pool.filter(
-      (q) =>
-        !(
-          q.rootPc === currentQuestion.rootPc &&
-          q.qualityKey === currentQuestion.qualityKey &&
-          q.inversionKey === currentQuestion.inversionKey &&
-          q.stringSet[0] === currentQuestion.stringSet[0]
-        )
-    );
-    if (noRepeat.length > 0) candidates = noRepeat;
-  }
-
-  const chosen = pickWeightedItem(candidates, settings.smartDrilling, (q) => {
-    const ws = q.sampleVoicing.map((p) =>
-      getFretWeaknessWeight(analytics, settings.tuning, p.stringIndex, p.fret)
-    );
-    return (ws[0] + ws[1] + ws[2]) / 3;
-  });
-
-  currentQuestion = { type: 'triadTrainer', ...chosen };
-  triadSelections = [];
-  activeHighlightStrings = settings.triadHighlightStrings ? new Set(chosen.stringSet) : null;
-  activeMarkers = [];
-  el.triadShowBtn.classList.add('hidden');
-
-  const tuning = TUNINGS[settings.tuning];
-  const rootName = chosen.spelledNames[0];
-  const qDef = getTriadQuality(chosen.qualityKey);
-  const invDef = getTriadInversion(chosen.inversionKey);
-  const strLabel = formatStringSetLabel(tuning.midis, chosen.stringSet, settings.accidentalMode);
-
-  el.promptTarget.textContent = `${rootName} ${qDef.name} · ${invDef.short} · ${strLabel}`;
-  setFeedback('Tap 3 frets on the requested strings, then hit Confirm');
+  el.promptTarget.textContent = currentQuestion?.prompt || '—';
+  renderDrillKeypad();
   renderDrillFretboard();
-  updateTriadActionBar();
 }
 
-function spellTriadToneForPc(pc, question) {
-  const idx = question.tonePcs.indexOf(pc);
-  if (idx !== -1 && question.spelledNames?.[idx]) return question.spelledNames[idx];
-  return formatPitchClass(pc, getChromaticAccMode());
-}
+function handleDrillFretTap(stringIndex, fret) {
+  pulseHaptic(8);
+  synth.ensureContext();
+  if (isLocked) return;
 
-function updateTriadActionBar() {
-  const count = triadSelections.length;
-  const tuning = TUNINGS[settings.tuning];
-  const accMode = getChromaticAccMode();
+  const ctx = buildModeCtx();
+  const mode = settings.mode;
 
-  if (count === 0) {
-    el.triadStatusText.textContent = 'Selected: 0/3 frets';
+  if (mode === 'identify' || mode === 'find') {
+    handleNoteFretTap(ctx, stringIndex, fret);
+  } else if (mode === 'intervalId' || mode === 'intervalFind' || mode === 'intervalPro') {
+    handleIntervalFretTap(ctx, stringIndex, fret);
+  } else if (mode === 'triad') {
+    handleTriadFretTap(ctx, stringIndex, fret);
+  } else if (mode === 'seventhShell') {
+    handleSeventhShellFretTap(ctx, stringIndex, fret);
   } else {
-    const labels = [...triadSelections]
-      .sort((a, b) => a.stringIndex - b.stringIndex)
-      .map((p) => {
-        const sNum = tuning.midis.length - p.stringIndex;
-        const pc = midiToPitchClass(tuning.midis[p.stringIndex] + p.fret);
-        const note = currentQuestion ? spellTriadToneForPc(pc, currentQuestion) : formatPitchClass(pc, accMode);
-        return `S${sNum}:f${p.fret}(${note})`;
+    // Audition any tapped fret in identification modes
+    const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+    if (settings.soundEnabled) synth.playMidi(tuning.midis[stringIndex] + fret);
+  }
+}
+
+function replayActiveAudio() {
+  if (!currentQuestion) return;
+  synth.ensureContext();
+  const mode = settings.mode;
+  if (mode === 'identify' || mode === 'find') replayNoteAudio(currentQuestion, synth);
+  else if (mode === 'intervalId' || mode === 'intervalFind' || mode === 'intervalPro') replayIntervalAudio(currentQuestion, synth);
+  else if (mode === 'triad' || mode === 'reverseTriad') replayTriadAudio(currentQuestion, synth);
+  else if (mode === 'seventhShell') replaySeventhShellAudio(currentQuestion, synth);
+  else if (mode === 'scaleId') replayScaleIdAudio(currentQuestion, synth);
+}
+
+// =========================================================
+// PROGRESS, MODE-FILTERED HEATMAP & INTERVAL CONFUSION
+// =========================================================
+function renderProgressView() {
+  const daily = getDailyProgress(stats, settings.dailyGoal);
+  el.progressSummaryText.textContent = `Today: ${daily.repsToday}/${daily.goal} reps (${daily.pct}%) · 🔥 ${daily.streak} day streak`;
+
+  el.progressFilterTabs.querySelectorAll('.seg-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.filter === progressFilter);
+  });
+
+  const isConfusions = progressFilter === 'confusions';
+  el.heatmapCard.classList.toggle('hidden', isConfusions);
+  el.confusionPanel.classList.toggle('hidden', !isConfusions);
+
+  if (isConfusions) {
+    el.progressSubText.textContent = 'Most frequently confused interval pairs';
+    const top = getTopIntervalConfusions(stats, 3);
+    el.confusionList.innerHTML = '';
+    if (top.length === 0) {
+      el.confusionList.innerHTML = '<p class="setting-subhint">No interval confusions recorded yet — practice Identify Interval or Interval Pro!</p>';
+    } else {
+      top.forEach((item, idx) => {
+        const row = document.createElement('div');
+        row.className = 'confusion-row';
+        row.innerHTML = `<span><strong>#${idx + 1}</strong> Confused <strong>${item.expected}</strong> with <strong>${item.guessed}</strong></span><span>${item.count}×</span>`;
+        el.confusionList.append(row);
       });
-    el.triadStatusText.textContent = `${count}/3 · ${labels.join(' ')}`;
-  }
-
-  el.triadConfirmBtn.textContent = `✓ Confirm (${count}/3)`;
-  el.triadConfirmBtn.disabled = isLocked || count !== 3 || !currentQuestion;
-  el.triadClearBtn.disabled = isLocked || count === 0;
-}
-
-function renderTriadSelectionMarkers() {
-  activeMarkers = triadSelections.map((p, idx) => ({
-    stringIndex: p.stringIndex,
-    fret: p.fret,
-    color: '#D8EEEE',
-    stroke: '#255CC1',
-    label: String(idx + 1),
-  }));
-  renderDrillFretboard();
-  updateTriadActionBar();
-}
-
-function handleTriadFretTap(stringIndex, fret) {
-  if (!currentQuestion || currentQuestion.type !== 'triadTrainer' || isLocked) return;
-
-  const exactIdx = triadSelections.findIndex((p) => p.stringIndex === stringIndex && p.fret === fret);
-  if (exactIdx !== -1) {
-    triadSelections.splice(exactIdx, 1);
-    setFeedback('');
-    renderTriadSelectionMarkers();
+    }
     return;
   }
 
-  const sameStrIdx = triadSelections.findIndex((p) => p.stringIndex === stringIndex);
-  if (sameStrIdx !== -1) {
-    triadSelections[sameStrIdx] = { stringIndex, fret };
-  } else if (triadSelections.length < 3) {
-    triadSelections.push({ stringIndex, fret });
-  } else {
-    setFeedback('3 frets selected — tap a dot to adjust/remove or Clear', 'is-wrong');
-    return;
-  }
+  el.progressSubText.textContent = 'Green = fast & accurate · Gold = learning · Coral = weak spot';
+  const range = getActiveFretRange();
+  const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+  const markers = [];
 
-  if (!new Set(currentQuestion.stringSet).has(stringIndex)) {
-    const tuning = TUNINGS[settings.tuning];
-    const strLabel = formatStringSetLabel(tuning.midis, currentQuestion.stringSet, settings.accidentalMode);
-    setFeedback(`Tip: Build this triad on ${strLabel}`, 'is-wrong');
-  } else {
-    setFeedback('');
-  }
+  for (let s = 0; s < tuning.midis.length; s++) {
+    for (let f = range.minFret; f <= range.maxFret; f++) {
+      const m = getCellMetrics(stats, s, f, progressFilter);
+      if (m.attempts === 0) continue;
 
-  renderTriadSelectionMarkers();
-}
+      let color = '#22c55e';
+      if (m.accuracy < 0.65 || m.avgMs > 3400) color = '#e05a47';
+      else if (m.accuracy < 0.85 || m.avgMs > 2200) color = '#EAAA67';
 
-function handleTriadConfirm() {
-  if (!currentQuestion || currentQuestion.type !== 'triadTrainer' || isLocked) return;
-  if (triadSelections.length !== 3) return;
-
-  pulseHaptic(14);
-  const tuning = TUNINGS[settings.tuning];
-  const result = evaluateTriadSelection(triadSelections, currentQuestion, tuning.midis);
-  const rootName = currentQuestion.spelledNames[0];
-  const qDef = getTriadQuality(currentQuestion.qualityKey);
-
-  if (settings.soundEnabled && result.notes) {
-    synth.playChord(result.notes.map((n) => n.midi), 65);
-  }
-
-  if (result.ok) {
-    isLocked = true;
-    recordSessionOutcome();
-    logAnalyticsOnce(!questionFailedOnce, result.notes);
-    el.triadShowBtn.classList.add('hidden');
-
-    const actualInv = getTriadInversion(result.actualInvKey);
-    const noteNames = result.notes.map((n) => spellTriadToneForPc(n.pitchClass, currentQuestion));
-
-    activeMarkers = result.notes.map((n, i) => ({
-      stringIndex: n.stringIndex,
-      fret: n.fret,
-      color: i === 0 ? '#EAAA67' : '#34d399',
-      label: spellTriadToneForPc(n.pitchClass, currentQuestion),
-    }));
-    renderDrillFretboard();
-    updateTriadActionBar();
-    setFeedback(`Correct! ${rootName} ${qDef.name} (${actualInv.short}: ${noteNames.join('–')})`, 'is-correct');
-    scheduleAutoAdvance();
-  } else {
-    questionFailedOnce = true;
-    logAnalyticsOnce(false, currentQuestion.sampleVoicing);
-    el.triadShowBtn.classList.remove('hidden');
-
-    const targetToneSet = new Set(currentQuestion.tonePcs);
-    activeMarkers = result.notes.map((n) => {
-      const validNote = n.onTargetString && targetToneSet.has(n.pitchClass);
-      return {
-        stringIndex: n.stringIndex,
-        fret: n.fret,
-        color: validNote ? '#EAAA67' : '#e05a47',
-        textColor: validNote ? '#0c1322' : '#ffffff',
-        label: spellTriadToneForPc(n.pitchClass, currentQuestion),
-      };
-    });
-    renderDrillFretboard();
-
-    if (result.reason === 'strings') {
-      const strLabel = formatStringSetLabel(tuning.midis, currentQuestion.stringSet, settings.accidentalMode);
-      setFeedback(`Wrong strings — place 1 note each on ${strLabel}`, 'is-wrong');
-    } else if (result.reason === 'tones') {
-      const played = result.notes.map((n) => spellTriadToneForPc(n.pitchClass, currentQuestion)).join('–');
-      const needed = currentQuestion.spelledNames.join('–');
-      setFeedback(`Played ${played} — ${rootName} ${qDef.short} needs ${needed}`, 'is-wrong');
-    } else if (result.reason === 'inversion') {
-      const gotInv = getTriadInversion(result.actualInvKey);
-      const wantInv = getTriadInversion(currentQuestion.inversionKey);
-      const wantBass = currentQuestion.spelledNames[wantInv.bassToneIndex];
-      setFeedback(`That's ${gotInv.short} — need ${wantInv.short} (${wantBass} in bass)`, 'is-wrong');
-    }
-  }
-}
-
-function handleTriadShowSolution() {
-  if (!currentQuestion || currentQuestion.type !== 'triadTrainer') return;
-  const voicing = currentQuestion.sampleVoicing;
-
-  triadSelections = voicing.map((v) => ({ stringIndex: v.stringIndex, fret: v.fret }));
-  activeMarkers = voicing.map((v, i) => ({
-    stringIndex: v.stringIndex,
-    fret: v.fret,
-    color: i === 0 ? '#EAAA67' : '#D8EEEE',
-    label: spellTriadToneForPc(v.pitchClass, currentQuestion),
-  }));
-  renderDrillFretboard();
-  updateTriadActionBar();
-  if (settings.soundEnabled) synth.playChord(voicing.map((v) => v.midi), 68);
-  setFeedback('Sample voicing shown — tap Confirm or Next →');
-}
-
-// ---------- FRETBOARD CLICK DISPATCHER ----------
-function handleFretClick(stringIndex, fret) {
-  pulseHaptic(10);
-  const tuning = TUNINGS[settings.tuning];
-  const tappedMidi = tuning.midis[stringIndex] + fret;
-
-  if (settings.soundEnabled) synth.playMidi(tappedMidi);
-  if (!currentQuestion || isLocked) return;
-
-  if (currentQuestion.type === 'find') {
-    handleNoteFinderTap(stringIndex, fret, tappedMidi, tuning);
-  } else if (currentQuestion.type === 'intervalFind') {
-    handleIntervalFinderTap(stringIndex, fret, tappedMidi);
-  } else if (currentQuestion.type === 'triadTrainer') {
-    handleTriadFretTap(stringIndex, fret);
-  }
-}
-
-function handleNoteFinderTap(stringIndex, fret, tappedMidi, tuning) {
-  const activeSet = new Set(settings.activeStrings);
-  const tappedPc = midiToPitchClass(tappedMidi);
-  const tappedName = formatPitchClass(tappedPc, settings.accidentalMode);
-  const targetName = formatPitchClass(currentQuestion.targetPitchClass, settings.accidentalMode);
-
-  const rightString = currentQuestion.targetStringIndex !== null
-    ? stringIndex === currentQuestion.targetStringIndex
-    : activeSet.has(stringIndex);
-  const rightPitch = tappedPc === currentQuestion.targetPitchClass;
-
-  if (rightString && rightPitch) {
-    isLocked = true;
-    recordSessionOutcome();
-    logAnalyticsOnce(!questionFailedOnce, [{ stringIndex, fret }]);
-
-    activeMarkers = [{ stringIndex, fret, color: '#34d399', label: tappedName }];
-    renderDrillFretboard();
-    setFeedback(`Nice! ${targetName} (fret ${fret})`, 'is-correct');
-    scheduleAutoAdvance();
-  } else {
-    questionFailedOnce = true;
-    logAnalyticsOnce(false, [
-      { stringIndex: currentQuestion.sampleStringIndex, fret: currentQuestion.sampleFret },
-    ]);
-
-    activeMarkers = [{ stringIndex, fret, color: '#e05a47', textColor: '#ffffff', label: tappedName }];
-    renderDrillFretboard();
-
-    if (!rightString && currentQuestion.targetStringIndex !== null) {
-      const targetInfo = getStringInfo(tuning.midis, currentQuestion.targetStringIndex, settings.accidentalMode);
-      setFeedback(`Wrong string — tap ${targetInfo.promptLabel}`, 'is-wrong');
-    } else if (!rightString) {
-      setFeedback('That string is disabled in Settings', 'is-wrong');
-    } else {
-      setFeedback(`Tapped ${tappedName} (fret ${fret}) — find ${targetName}`, 'is-wrong');
-    }
-  }
-}
-
-function handleIntervalFinderTap(stringIndex, fret, tappedMidi) {
-  const activeSet = new Set(settings.activeStrings);
-  const root = currentQuestion.root;
-  const targetDef = getIntervalBySemitones(currentQuestion.semitones);
-  const dirWord = currentQuestion.direction === 'asc' ? 'above' : 'below';
-
-  if (!activeSet.has(stringIndex)) {
-    setFeedback('That string is disabled in Settings', 'is-wrong');
-    return;
-  }
-
-  if (tappedMidi === currentQuestion.expectedMidi) {
-    isLocked = true;
-    recordSessionOutcome();
-    logAnalyticsOnce(!questionFailedOnce, [root, { stringIndex, fret }], currentQuestion.semitones);
-
-    const { rootName, targetName } = currentQuestion.spelled;
-    activeConnector = { from: root, to: { stringIndex, fret }, color: '#34d399' };
-    activeMarkers = [
-      { stringIndex: root.stringIndex, fret: root.fret, color: '#EAAA67', label: rootName },
-      { stringIndex, fret, color: '#34d399', label: targetDef.short },
-    ];
-    renderDrillFretboard();
-    setFeedback(`Nice! ${targetDef.name} (${rootName} → ${targetName})`, 'is-correct');
-    scheduleAutoAdvance();
-    return;
-  }
-
-  questionFailedOnce = true;
-  logAnalyticsOnce(false, [root, currentQuestion.sampleTarget], currentQuestion.semitones);
-
-  const delta = tappedMidi - root.midi;
-  const absDelta = Math.abs(delta);
-  const tappedInterval = getIntervalBySemitones(absDelta);
-  const tappedLabel = delta === 0
-    ? 'R'
-    : tappedInterval
-      ? tappedInterval.short
-      : `${delta > 0 ? '+' : ''}${delta}`;
-
-  activeConnector = { from: root, to: { stringIndex, fret }, color: '#e05a47' };
-  activeMarkers = [
-    { stringIndex: root.stringIndex, fret: root.fret, color: '#EAAA67', label: 'R' },
-    { stringIndex, fret, color: '#e05a47', textColor: '#ffffff', label: tappedLabel },
-  ];
-  renderDrillFretboard();
-
-  if (delta === 0) {
-    setFeedback(`That's the Root (unison) — find ${targetDef.short} ${dirWord} R`, 'is-wrong');
-  } else if ((currentQuestion.direction === 'asc' && delta < 0) || (currentQuestion.direction === 'desc' && delta > 0)) {
-    const wrongDir = delta > 0 ? 'above' : 'below';
-    setFeedback(
-      `That's ${tappedInterval ? tappedInterval.short : `${absDelta} st`} ${wrongDir} R — go ${dirWord} R`,
-      'is-wrong'
-    );
-  } else if (tappedInterval) {
-    setFeedback(`Tapped ${tappedInterval.short} (${tappedInterval.name}) — find ${targetDef.short}`, 'is-wrong');
-  } else {
-    setFeedback(`Too far (${absDelta} st) — find ${targetDef.short} (${currentQuestion.semitones} st)`, 'is-wrong');
-  }
-}
-
-function recordSessionOutcome() {
-  stats.total += 1;
-  if (!questionFailedOnce) {
-    stats.correct += 1;
-    stats.streak += 1;
-  } else {
-    stats.streak = 0;
-  }
-  updateStatsUI();
-}
-
-function scheduleAutoAdvance() {
-  if (settings.autoAdvance) {
-    autoAdvanceTimer = setTimeout(pickNextQuestion, settings.autoAdvanceMs);
-  }
-}
-
-// =========================================================
-// ORIENTATION, RESIZE & BFCACHE RECOVERY
-// =========================================================
-function handleOrientationOrResize() {
-  syncViewportHeight();
-  const nowVertical = isVerticalLayout();
-
-  if (nowVertical !== lastWasVertical) {
-    lastWasVertical = nowVertical;
-    updateMenuBadges();
-
-    if (drawerOpen) populateRangeSettingsUI();
-
-    if (currentView === 'heatmap') {
-      renderProgressView();
-    } else if (currentView === 'sandbox') {
-      sandbox.render();
-    } else if (currentView === 'drill') {
-      const { minFret, maxFret } = getActiveFretRange();
-      const questionFrets = [];
-      if (currentQuestion?.type === 'identify') questionFrets.push(currentQuestion.fret);
-      else if (currentQuestion?.type === 'find') questionFrets.push(currentQuestion.sampleFret);
-      else if (currentQuestion?.type === 'intervalIdentify' || currentQuestion?.type === 'intervalPro') {
-        questionFrets.push(currentQuestion.root.fret, currentQuestion.target.fret);
-      } else if (currentQuestion?.type === 'intervalFind') {
-        questionFrets.push(currentQuestion.root.fret, currentQuestion.sampleTarget.fret);
-      } else if (currentQuestion?.type === 'triadTrainer') {
-        currentQuestion.sampleVoicing.forEach((v) => questionFrets.push(v.fret));
-      }
-
-      const outOfRange =
-        questionFrets.length === 0 ||
-        questionFrets.some((f) => f < minFret || f > maxFret);
-
-      if (outOfRange) pickNextQuestion();
-      else renderDrillFretboard();
+      markers.push({
+        stringIndex: s,
+        fret: f,
+        color,
+        textColor: '#0c1322',
+        label: `${Math.round(m.accuracy * 100)}%`,
+        radiusScale: 0.9,
+      });
     }
   }
 
-  requestAnimationFrame(() => {
-    if (currentView === 'drill') fitSvgToBox(el.fretboardSvg, el.fretboardFit, viewBoxes.drill);
-    if (currentView === 'heatmap' && progressFilter !== 'confusions') {
-      fitSvgToBox(el.heatmapSvg, el.heatmapFit, viewBoxes.heat);
-    }
-    if (currentView === 'sandbox') sandbox.fitSvg();
+  drawFretboardSvg(el.heatmapSvg, {
+    idPrefix: 'heat',
+    tuningKey: settings.tuning,
+    accidentalMode: settings.accidentalMode,
+    activeStrings: settings.activeStrings,
+    leftHanded: settings.leftHanded,
+    minFret: range.minFret,
+    maxFret: range.maxFret,
+    vertical: range.vertical,
+    markers,
+    viewBoxTarget: viewBoxes.heat,
   });
+  fitSvgToBox(el.heatmapSvg, el.heatmapFit, viewBoxes.heat);
 }
 
 // =========================================================
 // SETTINGS UI WIRING
 // =========================================================
-function populateRangeSettingsUI() {
-  const { minFret, maxFret, limit, vertical } = getActiveFretRange();
+function populateSettingsUI() {
+  el.settingTuning.innerHTML = '';
+  for (const [key, def] of Object.entries(TUNINGS)) {
+    const opt = document.createElement('option');
+    opt.value = key;
+    opt.textContent = def.name;
+    el.settingTuning.append(opt);
+  }
+  el.settingTuning.value = settings.tuning;
 
-  el.rangeModeHint.textContent = vertical
-    ? 'Portrait mode: frets 0–5 only (rotate phone for 0–12)'
-    : 'Landscape / Desktop mode: frets 0–12 enabled';
+  const portrait = isPortraitPhone();
+  el.rangeModeHint.textContent = portrait
+    ? 'Portrait mode: clamped to frets 0–5 (rotate for 0–12)'
+    : 'Landscape/Desktop mode: frets 0–12';
+  el.settingMinFret.max = portrait ? '5' : '12';
+  el.settingMaxFret.max = portrait ? '5' : '12';
+  el.settingMinFret.value = String(settings.minFret);
+  el.settingMaxFret.value = String(settings.maxFret);
 
-  el.settingMinFret.min = '0';
-  el.settingMinFret.max = String(limit);
-  el.settingMaxFret.min = '0';
-  el.settingMaxFret.max = String(limit);
-  el.settingMinFret.value = String(minFret);
-  el.settingMaxFret.value = String(maxFret);
-
-  const presets = vertical
-    ? [
-        { label: '0–3', min: 0, max: 3 },
-        { label: '0–5 (All)', min: 0, max: 5 },
-        { label: '1–5', min: 1, max: 5 },
-      ]
-    : [
-        { label: '0–5', min: 0, max: 5 },
-        { label: '0–12 (All)', min: 0, max: 12 },
-        { label: '5–12', min: 5, max: 12 },
-        { label: '7–12', min: 7, max: 12 },
-      ];
-
+  const presets = portrait ? [[0, 3], [0, 5], [2, 5]] : [[0, 5], [0, 12], [5, 12]];
   el.rangePresetChips.innerHTML = '';
-  for (const p of presets) {
+  for (const [lo, hi] of presets) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'chip-btn';
-    btn.textContent = p.label;
+    btn.textContent = `${lo}–${hi}`;
     btn.addEventListener('click', () => {
-      if (isVerticalLayout()) {
-        settings.verticalMinFret = p.min;
-        settings.verticalMaxFret = p.max;
-      } else {
-        settings.minFret = p.min;
-        settings.maxFret = p.max;
-      }
+      settings.minFret = lo;
+      settings.maxFret = hi;
       applySettingsChange();
     });
     el.rangePresetChips.append(btn);
   }
-}
 
-function renderIntervalSettingsUI() {
-  el.intervalPresetChips.innerHTML = '';
-  for (const preset of INTERVAL_PRESETS) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'chip-btn';
-    btn.textContent = preset.label;
-    btn.addEventListener('click', () => {
-      settings.activeIntervals = [...preset.semitones];
-      applySettingsChange();
-      renderIntervalTogglePills();
-    });
-    el.intervalPresetChips.append(btn);
-  }
-  renderIntervalTogglePills();
-}
+  renderStringTogglePills();
+  renderIntervalSettingsPills();
+  renderTriadSettingsPills();
 
-function renderIntervalTogglePills() {
-  const activeSet = new Set(settings.activeIntervals);
-  el.settingIntervals.innerHTML = '';
+  el.settingAccidentals.value = settings.accidentalMode;
+  el.settingIntervalDirection.value = settings.intervalDirection;
+  el.settingIntervalProBlind.checked = settings.intervalProBlind;
+  el.settingIntervalProCompound.checked = settings.intervalProCompound;
 
-  for (const item of INTERVALS) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `interval-pill${activeSet.has(item.semitones) ? ' active' : ''}`;
-    btn.textContent = item.short;
-    btn.title = item.name;
-    btn.addEventListener('click', () => {
-      const next = new Set(settings.activeIntervals);
-      if (next.has(item.semitones)) {
-        if (next.size === 1) return;
-        next.delete(item.semitones);
-      } else {
-        next.add(item.semitones);
-      }
-      settings.activeIntervals = [...next].sort((a, b) => a - b);
-      applySettingsChange();
-      renderIntervalTogglePills();
-    });
-    el.settingIntervals.append(btn);
-  }
-}
+  el.settingTriadChainMode.checked = settings.triadChainMode;
+  el.settingTriadSpread.checked = settings.triadSpread;
+  el.settingTriadNoTrainingWheels.checked = settings.triadNoTrainingWheels;
 
-function renderTriadSettingsUI() {
-  const activeQ = new Set(settings.triadQualities);
-  el.settingTriadQualities.innerHTML = '';
-  for (const q of TRIAD_QUALITIES) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `triad-pill${activeQ.has(q.key) ? ' active' : ''}`;
-    btn.textContent = q.short;
-    btn.title = q.name;
-    btn.addEventListener('click', () => {
-      const next = new Set(settings.triadQualities);
-      if (next.has(q.key)) {
-        if (next.size === 1) return;
-        next.delete(q.key);
-      } else {
-        next.add(q.key);
-      }
-      settings.triadQualities = [...next];
-      applySettingsChange();
-      renderTriadSettingsUI();
-    });
-    el.settingTriadQualities.append(btn);
-  }
+  el.settingDailyGoal.value = String(settings.dailyGoal);
+  el.settingSpecifyString.checked = settings.specifyString;
+  el.settingLeftHanded.checked = settings.leftHanded;
+  el.settingSound.checked = settings.soundEnabled;
+  el.settingAutoAdvance.checked = settings.autoAdvance;
+  el.settingWeakSpotWeighting.checked = settings.weakSpotWeighting;
+  el.settingWakeLock.checked = settings.wakeLockEnabled;
+  el.settingHaptics.checked = settings.hapticsEnabled;
+  el.settingReducedMotion.checked = settings.reducedMotion;
 
-  const activeInv = new Set(settings.triadInversions);
-  el.settingTriadInversions.innerHTML = '';
-  for (const inv of TRIAD_INVERSIONS) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `triad-pill${activeInv.has(inv.key) ? ' active' : ''}`;
-    btn.textContent = inv.short;
-    btn.title = inv.name;
-    btn.addEventListener('click', () => {
-      const next = new Set(settings.triadInversions);
-      if (next.has(inv.key)) {
-        if (next.size === 1) return;
-        next.delete(inv.key);
-      } else {
-        next.add(inv.key);
-      }
-      settings.triadInversions = [...next];
-      applySettingsChange();
-      renderTriadSettingsUI();
-    });
-    el.settingTriadInversions.append(btn);
-  }
+  updateSoundButtonIcon();
 }
 
 function renderStringTogglePills() {
-  const tuning = TUNINGS[settings.tuning];
+  const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
   const activeSet = new Set(settings.activeStrings);
   el.settingStrings.innerHTML = '';
 
@@ -1813,35 +754,89 @@ function renderStringTogglePills() {
   }
 }
 
-function populateSettingsUI() {
-  el.settingTuning.innerHTML = '';
-  for (const [key, def] of Object.entries(TUNINGS)) {
-    const opt = document.createElement('option');
-    opt.value = key;
-    opt.textContent = def.name;
-    el.settingTuning.append(opt);
+function renderIntervalSettingsPills() {
+  el.settingIntervalPresets.innerHTML = '';
+  for (const p of INTERVAL_PRESETS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'chip-btn';
+    btn.textContent = p.label;
+    btn.addEventListener('click', () => {
+      settings.activeIntervals = [...p.semitones];
+      applySettingsChange();
+      renderIntervalSettingsPills();
+    });
+    el.settingIntervalPresets.append(btn);
   }
-  el.settingTuning.value = settings.tuning;
 
-  populateRangeSettingsUI();
-  el.settingAccidentals.value = settings.accidentalMode;
-  el.settingIntervalDirection.value = settings.intervalDirection;
-  el.settingTriadHighlight.checked = settings.triadHighlightStrings;
-  el.settingProBlind.checked = settings.proBlindMode;
-  el.settingDailyGoal.value = String(settings.dailyGoal);
-  el.settingSmartDrilling.checked = settings.smartDrilling;
-  el.settingWakeLock.checked = settings.wakeLockEnabled;
-  el.settingWakeLock.disabled = !wakeLock.isSupported();
-  el.settingSpecifyString.checked = settings.specifyString;
-  el.settingLeftHanded.checked = settings.leftHanded;
-  el.settingSound.checked = settings.soundEnabled;
-  el.settingHaptics.checked = settings.hapticsEnabled;
-  el.settingAutoAdvance.checked = settings.autoAdvance;
+  const activeSet = new Set(settings.activeIntervals);
+  el.settingIntervals.innerHTML = '';
+  for (const item of INTERVALS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `string-pill${activeSet.has(item.semitones) ? ' active' : ''}`;
+    btn.textContent = item.short;
+    btn.addEventListener('click', () => {
+      const next = new Set(settings.activeIntervals);
+      if (next.has(item.semitones)) {
+        if (next.size === 1) return;
+        next.delete(item.semitones);
+      } else {
+        next.add(item.semitones);
+      }
+      settings.activeIntervals = [...next].sort((a, b) => a - b);
+      applySettingsChange();
+      renderIntervalSettingsPills();
+    });
+    el.settingIntervals.append(btn);
+  }
+}
 
-  renderStringTogglePills();
-  renderIntervalSettingsUI();
-  renderTriadSettingsUI();
-  updateSoundButtonIcon();
+function renderTriadSettingsPills() {
+  const qualSet = new Set(settings.triadQualities);
+  el.settingTriadQualities.innerHTML = '';
+  for (const q of TRIAD_QUALITIES) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `string-pill${qualSet.has(q.key) ? ' active' : ''}`;
+    btn.textContent = q.short;
+    btn.addEventListener('click', () => {
+      const next = new Set(settings.triadQualities);
+      if (next.has(q.key)) {
+        if (next.size === 1) return;
+        next.delete(q.key);
+      } else {
+        next.add(q.key);
+      }
+      settings.triadQualities = [...next];
+      resetTriadChain();
+      applySettingsChange();
+      renderTriadSettingsPills();
+    });
+    el.settingTriadQualities.append(btn);
+  }
+
+  const invSet = new Set(settings.triadInversions);
+  el.settingTriadInversions.innerHTML = '';
+  for (const inv of TRIAD_INVERSIONS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `string-pill${invSet.has(inv.key) ? ' active' : ''}`;
+    btn.textContent = inv.label;
+    btn.addEventListener('click', () => {
+      const next = new Set(settings.triadInversions);
+      if (next.has(inv.key)) {
+        if (next.size === 1) return;
+        next.delete(inv.key);
+      } else {
+        next.add(inv.key);
+      }
+      settings.triadInversions = [...next];
+      applySettingsChange();
+      renderTriadSettingsPills();
+    });
+    el.settingTriadInversions.append(btn);
+  }
 }
 
 function updateSoundButtonIcon() {
@@ -1852,7 +847,9 @@ function updateSoundButtonIcon() {
 function applySettingsChange() {
   settings = sanitizeSettings(settings);
   saveSettings(settings);
-  populateRangeSettingsUI();
+  applyReducedMotionClass();
+  el.settingMinFret.value = String(settings.minFret);
+  el.settingMaxFret.value = String(settings.maxFret);
   updateSoundButtonIcon();
   updateMenuBadges();
 
@@ -1862,8 +859,20 @@ function applySettingsChange() {
 }
 
 // =========================================================
-// EVENT LISTENERS
+// VIEWPORT & RESIZE TRACKING
 // =========================================================
+function updateViewportHeight() {
+  const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  document.documentElement.style.setProperty('--app-h', `${Math.round(h)}px`);
+  if (currentView === 'heatmap' && progressFilter !== 'confusions') {
+    fitSvgToBox(el.heatmapSvg, el.heatmapFit, viewBoxes.heat);
+  } else if (currentView === 'sandbox') {
+    sandbox.fitSvg();
+  } else if (currentView === 'drill') {
+    fitSvgToBox(el.fretboardSvg, el.fretboardFit, viewBoxes.drill);
+  }
+}
+
 function initEvents() {
   const unlockOnce = () => {
     synth.ensureContext();
@@ -1871,25 +880,24 @@ function initEvents() {
   };
   window.addEventListener('pointerdown', unlockOnce, { passive: true });
 
-  // Mode menu & navigation
-  el.startIdentifyBtn.addEventListener('click', () => startMode('identify'));
-  el.startFindBtn.addEventListener('click', () => startMode('find'));
-  el.startIntervalIdentifyBtn.addEventListener('click', () => startMode('intervalIdentify'));
-  el.startIntervalFindBtn.addEventListener('click', () => startMode('intervalFind'));
-  el.startIntervalProBtn.addEventListener('click', () => startMode('intervalPro'));
-  el.startTriadBtn.addEventListener('click', () => startMode('triadTrainer'));
-  el.openSandboxBtn.addEventListener('click', showSandbox);
-  el.openHeatmapBtn.addEventListener('click', showHeatmap);
-  el.menuSettingsBtn.addEventListener('click', openDrawer);
-  el.backToMenuBtn.addEventListener('click', showMenu);
-
-  // Topbar controls
-  el.wakeLockIndicator.addEventListener('click', () => {
-    settings.wakeLockEnabled = false;
-    saveSettings(settings);
-    wakeLock.setEnabled(false);
-    el.settingWakeLock.checked = false;
+  // Menu Cards
+  document.querySelectorAll('.mode-card[data-mode]').forEach((card) => {
+    card.addEventListener('click', () => {
+      pulseHaptic(8);
+      startMode(card.dataset.mode);
+    });
   });
+
+  el.openSandboxBtn.addEventListener('click', () => {
+    pulseHaptic(8);
+    showSandbox();
+  });
+  el.openHeatmapBtn.addEventListener('click', () => {
+    pulseHaptic(8);
+    showHeatmap();
+  });
+  el.menuSettingsBtn.addEventListener('click', () => navigateTo(currentView, settings.mode, true));
+  el.backToMenuBtn.addEventListener('click', showMenu);
 
   el.soundToggleBtn.addEventListener('click', () => {
     settings.soundEnabled = !settings.soundEnabled;
@@ -1897,147 +905,128 @@ function initEvents() {
     updateSoundButtonIcon();
   });
 
+  el.openSettingsBtn.addEventListener('click', () => navigateTo(currentView, settings.mode, true));
+  el.closeSettingsBtn.addEventListener('click', () => navigateTo(currentView, settings.mode, false));
+  el.doneSettingsBtn.addEventListener('click', () => navigateTo(currentView, settings.mode, false));
+  el.settingsBackdrop.addEventListener('click', () => navigateTo(currentView, settings.mode, false));
+
+  el.replaySoundBtn.addEventListener('click', replayActiveAudio);
+  el.nextBtn.addEventListener('click', pickNextQuestion);
   el.resetStatsBtn.addEventListener('click', () => {
-    stats = { correct: 0, total: 0, streak: 0 };
+    session = { correct: 0, total: 0, streak: 0 };
     updateStatsUI();
   });
 
-  el.replaySoundBtn.addEventListener('click', () => {
-    if (!currentQuestion) return;
-    if (currentQuestion.type === 'identify') {
-      synth.playMidi(currentQuestion.midi);
-    } else if (currentQuestion.type === 'find') {
-      synth.playMidi(currentQuestion.sampleMidi);
-    } else if (currentQuestion.type === 'intervalIdentify' || currentQuestion.type === 'intervalPro') {
-      synth.playInterval(currentQuestion.root.midi, currentQuestion.target.midi, 320, true);
-    } else if (currentQuestion.type === 'intervalFind') {
-      if (isLocked) synth.playInterval(currentQuestion.root.midi, currentQuestion.expectedMidi, 240, true);
-      else synth.playMidi(currentQuestion.root.midi);
-    } else if (currentQuestion.type === 'triadTrainer') {
-      const tuning = TUNINGS[settings.tuning];
-      if (triadSelections.length > 0) {
-        synth.playChord(triadSelections.map((p) => tuning.midis[p.stringIndex] + p.fret), 65);
-      } else {
-        synth.playChord(currentQuestion.sampleVoicing.map((v) => v.midi), 68);
-      }
-    }
-  });
-
-  el.nextBtn.addEventListener('click', pickNextQuestion);
-
-  // Interval Pro confirmation
-  el.proEditBtn.addEventListener('click', () => {
-    if (isLocked) return;
-    proState.step = 1;
-    renderIntervalProUI();
-  });
-  el.proConfirmBtn.addEventListener('click', handleIntervalProConfirm);
-
-  // Triad Trainer actions
-  el.triadClearBtn.addEventListener('click', () => {
-    if (isLocked) return;
-    triadSelections = [];
-    setFeedback('');
-    renderTriadSelectionMarkers();
-  });
-  el.triadConfirmBtn.addEventListener('click', handleTriadConfirm);
-  el.triadShowBtn.addEventListener('click', handleTriadShowSolution);
-
   // Progress filter tabs
-  el.progressFilterBar.querySelectorAll('.seg-btn').forEach((btn) => {
+  el.progressFilterTabs.querySelectorAll('.seg-btn[data-filter]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      progressFilter = btn.dataset.filter || 'all';
+      progressFilter = btn.dataset.filter;
       renderProgressView();
     });
   });
 
-  // Backup / Restore / Clear
-  el.heatmapBackupBtn.addEventListener('click', exportBackupJson);
-  el.heatmapRestoreBtn.addEventListener('click', triggerRestoreJson);
-  el.heatmapResetBtn.addEventListener('click', clearAnalyticsHistory);
-  el.settingsBackupBtn.addEventListener('click', exportBackupJson);
-  el.settingsRestoreBtn.addEventListener('click', triggerRestoreJson);
-  el.settingsResetAnalyticsBtn.addEventListener('click', clearAnalyticsHistory);
-  el.restoreFileInput.addEventListener('change', handleRestoreFile);
+  // Backup / Restore / Clear Stats
+  el.backupExportBtn.addEventListener('click', () => {
+    const json = exportBackupJson(settings, stats);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `singingblade-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  });
 
-  // Settings drawer
-  el.openSettingsBtn.addEventListener('click', openDrawer);
-  el.closeSettingsBtn.addEventListener('click', closeDrawer);
-  el.doneSettingsBtn.addEventListener('click', closeDrawer);
-  el.settingsBackdrop.addEventListener('click', closeDrawer);
+  el.backupImportBtn.addEventListener('click', () => el.restoreFileInput.click());
+  el.restoreFileInput.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = parseBackupJson(text);
+      if (parsed.settings) {
+        settings = parsed.settings;
+        saveSettings(settings);
+      }
+      if (parsed.stats) {
+        stats = parsed.stats;
+        saveStats(stats);
+      }
+      applyReducedMotionClass();
+      updateSoundButtonIcon();
+      updateMenuBadges();
+      if (currentView === 'heatmap') renderProgressView();
+      else if (currentView === 'drill') pickNextQuestion();
+      else if (currentView === 'sandbox') sandbox.render();
+    } catch {
+      alert('Could not read backup JSON file.');
+    } finally {
+      el.restoreFileInput.value = '';
+    }
+  });
 
+  el.resetAllStatsBtn.addEventListener('click', () => {
+    stats = createEmptyStats();
+    saveStats(stats);
+    renderProgressView();
+    updateMenuBadges();
+  });
+
+  // Settings controls
   el.settingTuning.addEventListener('change', (e) => {
-    const newTuningKey = e.target.value;
-    settings.tuning = newTuningKey;
-    const count = TUNINGS[newTuningKey].midis.length;
+    settings.tuning = e.target.value;
+    const count = TUNINGS[settings.tuning].midis.length;
     settings.activeStrings = Array.from({ length: count }, (_, i) => i);
     renderStringTogglePills();
     applySettingsChange();
   });
-
   el.settingMinFret.addEventListener('change', (e) => {
-    const val = Number(e.target.value);
-    if (isVerticalLayout()) settings.verticalMinFret = val;
-    else settings.minFret = val;
+    settings.minFret = Number(e.target.value);
     applySettingsChange();
   });
-
   el.settingMaxFret.addEventListener('change', (e) => {
-    const val = Number(e.target.value);
-    if (isVerticalLayout()) settings.verticalMaxFret = val;
-    else settings.maxFret = val;
+    settings.maxFret = Number(e.target.value);
     applySettingsChange();
   });
-
   el.settingAccidentals.addEventListener('change', (e) => {
     settings.accidentalMode = e.target.value;
     renderStringTogglePills();
     applySettingsChange();
   });
-
   el.settingIntervalDirection.addEventListener('change', (e) => {
     settings.intervalDirection = e.target.value;
     applySettingsChange();
   });
-
-  el.settingTriadHighlight.addEventListener('change', (e) => {
-    settings.triadHighlightStrings = e.target.checked;
-    saveSettings(settings);
-    if (currentView === 'drill' && currentQuestion?.type === 'triadTrainer') {
-      activeHighlightStrings = settings.triadHighlightStrings ? new Set(currentQuestion.stringSet) : null;
-      renderDrillFretboard();
-    }
-  });
-
-  el.settingProBlind.addEventListener('change', (e) => {
-    settings.proBlindMode = e.target.checked;
+  el.settingIntervalProBlind.addEventListener('change', (e) => {
+    settings.intervalProBlind = e.target.checked;
     applySettingsChange();
   });
-
+  el.settingIntervalProCompound.addEventListener('change', (e) => {
+    settings.intervalProCompound = e.target.checked;
+    applySettingsChange();
+  });
+  el.settingTriadChainMode.addEventListener('change', (e) => {
+    settings.triadChainMode = e.target.checked;
+    resetTriadChain();
+    applySettingsChange();
+  });
+  el.settingTriadSpread.addEventListener('change', (e) => {
+    settings.triadSpread = e.target.checked;
+    resetTriadChain();
+    applySettingsChange();
+  });
+  el.settingTriadNoTrainingWheels.addEventListener('change', (e) => {
+    settings.triadNoTrainingWheels = e.target.checked;
+    applySettingsChange();
+  });
   el.settingDailyGoal.addEventListener('change', (e) => {
     settings.dailyGoal = Number(e.target.value);
-    settings = sanitizeSettings(settings);
-    saveSettings(settings);
-    el.settingDailyGoal.value = String(settings.dailyGoal);
-    updateMenuBadges();
+    applySettingsChange();
   });
-
-  el.settingSmartDrilling.addEventListener('change', (e) => {
-    settings.smartDrilling = e.target.checked;
-    saveSettings(settings);
-  });
-
-  el.settingWakeLock.addEventListener('change', (e) => {
-    settings.wakeLockEnabled = e.target.checked;
-    saveSettings(settings);
-    if (currentView === 'drill' || currentView === 'sandbox') wakeLock.setEnabled(settings.wakeLockEnabled);
-  });
-
   el.settingSpecifyString.addEventListener('change', (e) => {
     settings.specifyString = e.target.checked;
     applySettingsChange();
   });
-
   el.settingLeftHanded.addEventListener('change', (e) => {
     settings.leftHanded = e.target.checked;
     saveSettings(settings);
@@ -2045,58 +1034,56 @@ function initEvents() {
     else if (currentView === 'heatmap') renderProgressView();
     else if (currentView === 'sandbox') sandbox.render();
   });
-
   el.settingSound.addEventListener('change', (e) => {
     settings.soundEnabled = e.target.checked;
     saveSettings(settings);
     updateSoundButtonIcon();
   });
-
-  el.settingHaptics.addEventListener('change', (e) => {
-    settings.hapticsEnabled = e.target.checked;
-    saveSettings(settings);
-  });
-
   el.settingAutoAdvance.addEventListener('change', (e) => {
     settings.autoAdvance = e.target.checked;
     saveSettings(settings);
   });
-
+  el.settingWeakSpotWeighting.addEventListener('change', (e) => {
+    settings.weakSpotWeighting = e.target.checked;
+    saveSettings(settings);
+  });
+  el.settingWakeLock.addEventListener('change', (e) => {
+    settings.wakeLockEnabled = e.target.checked;
+    saveSettings(settings);
+    if (currentView === 'drill' || currentView === 'sandbox') {
+      wakeLock.setEnabled(settings.wakeLockEnabled);
+    }
+  });
+  el.settingHaptics.addEventListener('change', (e) => {
+    settings.hapticsEnabled = e.target.checked;
+    saveSettings(settings);
+  });
+  el.settingReducedMotion.addEventListener('change', (e) => {
+    settings.reducedMotion = e.target.checked;
+    saveSettings(settings);
+    applyReducedMotionClass();
+  });
   el.resetSettingsBtn.addEventListener('click', () => {
-    settings = structuredClone(DEFAULT_SETTINGS);
+    settings = sanitizeSettings(DEFAULT_SETTINGS);
+    resetTriadChain();
     populateSettingsUI();
     applySettingsChange();
   });
 
-  // Hash routing + BFCache + Viewport + ResizeObserver reactivity
-  window.addEventListener('hashchange', syncFromCurrentHash);
-  window.addEventListener('popstate', syncFromCurrentHash);
-  window.addEventListener('pageshow', () => {
-    syncViewportHeight();
-    syncFromCurrentHash();
-    handleOrientationOrResize();
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-      syncViewportHeight();
-      syncFromCurrentHash();
-      requestAnimationFrame(() => {
-        if (currentView === 'drill') fitSvgToBox(el.fretboardSvg, el.fretboardFit, viewBoxes.drill);
-        if (currentView === 'heatmap' && progressFilter !== 'confusions') {
-          fitSvgToBox(el.heatmapSvg, el.heatmapFit, viewBoxes.heat);
-        }
-        if (currentView === 'sandbox') sandbox.fitSvg();
-      });
-    }
-  });
-  window.addEventListener('resize', handleOrientationOrResize);
-  window.addEventListener('orientationchange', () => {
-    setTimeout(handleOrientationOrResize, 150);
+  // Hashchange + ResizeObserver
+  window.addEventListener('hashchange', () => applyRoute(parseHash(window.location.hash)));
+  window.addEventListener('resize', () => {
+    updateViewportHeight();
+    if (currentView === 'heatmap') renderProgressView();
+    else if (currentView === 'sandbox') sandbox.render();
+    else if (currentView === 'drill') renderDrillFretboard();
+    else updateMenuBadges();
   });
   if (window.visualViewport) {
-    window.visualViewport.addEventListener('resize', handleOrientationOrResize);
+    window.visualViewport.addEventListener('resize', updateViewportHeight);
   }
-  if ('ResizeObserver' in window) {
+
+  if (typeof ResizeObserver !== 'undefined') {
     const roDrill = new ResizeObserver(() => {
       if (currentView === 'drill') fitSvgToBox(el.fretboardSvg, el.fretboardFit, viewBoxes.drill);
     });
@@ -2115,10 +1102,10 @@ function initEvents() {
     roSandbox.observe(el.sandboxFit);
   }
 
-  // Desktop keyboard shortcuts
+  // Keyboard shortcuts
   window.addEventListener('keydown', (e) => {
     if (drawerOpen) {
-      if (e.key === 'Escape') closeDrawer();
+      if (e.key === 'Escape') navigateTo(currentView, settings.mode, false);
       return;
     }
     if (currentView === 'sandbox') {
@@ -2129,9 +1116,8 @@ function initEvents() {
       return;
     }
     if (currentView !== 'drill') return;
-
     if (e.key === 'r' || e.key === 'R') {
-      el.replaySoundBtn.click();
+      replayActiveAudio();
     } else if (e.key === ' ' || e.key === 'Enter') {
       if (document.activeElement?.tagName !== 'BUTTON') {
         e.preventDefault();
@@ -2142,7 +1128,7 @@ function initEvents() {
 }
 
 // =========================================================
-// PWA SERVICE WORKER REGISTRATION & BOOT
+// BOOT & SERVICE WORKER
 // =========================================================
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
@@ -2150,15 +1136,9 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-syncViewportHeight();
-if (!window.location.hash) {
-  try {
-    history.replaceState(null, '', '#menu');
-  } catch {
-    // Fallback if replaceState is unavailable
-  }
-}
-populateSettingsUI();
+applyReducedMotionClass();
+updateSoundButtonIcon();
 updateStatsUI();
+updateViewportHeight();
 initEvents();
-syncFromCurrentHash();
+applyRoute(parseHash(window.location.hash));

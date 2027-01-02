@@ -1,5 +1,5 @@
 {
-  "name": "SingingBlade",
+  "name": "SingingBlade — Fretboard Trainer",
   "short_name": "SingingBlade",
   "description": "Personal interactive guitar fretboard trainer with drills, weak-spot analytics, and Sandbox Mode (Chord Analyzer & Scale Explorer).",
   "start_url": "./",
@@ -7,7 +7,7 @@
   "display": "standalone",
   "orientation": "any",
   "background_color": "#0d1527",
-  "theme_color": "#121e3a",
+  "theme_color": "#255CC1",
   "icons": [
     {
       "src": "./icon.svg",

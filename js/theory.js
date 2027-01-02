@@ -1,6 +1,9 @@
 // =========================================================
-// SINGINGBLADE MUSIC THEORY ENGINE — MIDI + True Spelling
+// MUSIC THEORY ENGINE — Driven by MIDI note numbers
 // MIDI 60 = C4 (middle C), MIDI 69 = A4 (440 Hz)
+// Includes true diatonic enharmonic spelling, compound
+// intervals, close & spread triads, voice-leading chains,
+// and 7th-chord shell voicings (R-3-7 / R-7-3).
 // =========================================================
 
 export const NOTE_NAMES_SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -10,21 +13,7 @@ export const NATURAL_PITCH_CLASSES = new Set([0, 2, 4, 5, 7, 9, 11]);
 const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 const LETTER_PCS = [0, 2, 4, 5, 7, 9, 11];
 
-const INTERVAL_LETTER_STEPS = {
-  1: 1,  // m2
-  2: 1,  // M2
-  3: 2,  // m3
-  4: 2,  // M3
-  5: 3,  // P4
-  6: 3,  // TT
-  7: 4,  // P5
-  8: 5,  // m6
-  9: 5,  // M6
-  10: 6, // m7
-  11: 6, // M7
-  12: 0, // P8
-};
-
+// Open-string MIDI notes ordered from LOWEST string (0) to HIGHEST string (N-1)
 export const TUNINGS = {
   standard: {
     name: 'Guitar Standard (E A D G B e)',
@@ -49,19 +38,28 @@ export const TUNINGS = {
 };
 
 export const INTERVALS = [
-  { semitones: 1,  short: 'm2', name: 'Minor 2nd' },
-  { semitones: 2,  short: 'M2', name: 'Major 2nd' },
-  { semitones: 3,  short: 'm3', name: 'Minor 3rd' },
-  { semitones: 4,  short: 'M3', name: 'Major 3rd' },
-  { semitones: 5,  short: 'P4', name: 'Perfect 4th' },
-  { semitones: 6,  short: 'TT', name: 'Tritone (d5/A4)' },
-  { semitones: 7,  short: 'P5', name: 'Perfect 5th' },
-  { semitones: 8,  short: 'm6', name: 'Minor 6th' },
-  { semitones: 9,  short: 'M6', name: 'Major 6th' },
-  { semitones: 10, short: 'm7', name: 'Minor 7th' },
-  { semitones: 11, short: 'M7', name: 'Major 7th' },
-  { semitones: 12, short: 'P8', name: 'Octave (P8)' },
+  { semitones: 1,  short: 'm2',  name: 'Minor 2nd',  letterOffset: 1 },
+  { semitones: 2,  short: 'M2',  name: 'Major 2nd',  letterOffset: 1 },
+  { semitones: 3,  short: 'm3',  name: 'Minor 3rd',  letterOffset: 2 },
+  { semitones: 4,  short: 'M3',  name: 'Major 3rd',  letterOffset: 2 },
+  { semitones: 5,  short: 'P4',  name: 'Perfect 4th', letterOffset: 3 },
+  { semitones: 6,  short: 'TT',  name: 'Tritone (d5/A4)', letterOffset: 4 },
+  { semitones: 7,  short: 'P5',  name: 'Perfect 5th', letterOffset: 4 },
+  { semitones: 8,  short: 'm6',  name: 'Minor 6th',  letterOffset: 5 },
+  { semitones: 9,  short: 'M6',  name: 'Major 6th',  letterOffset: 5 },
+  { semitones: 10, short: 'm7',  name: 'Minor 7th',  letterOffset: 6 },
+  { semitones: 11, short: 'M7',  name: 'Major 7th',  letterOffset: 6 },
+  { semitones: 12, short: 'P8',  name: 'Octave (P8)', letterOffset: 0 },
 ];
+
+export const COMPOUND_INTERVALS = [
+  { semitones: 13, short: 'm9',  name: 'Minor 9th',   letterOffset: 1 },
+  { semitones: 14, short: 'M9',  name: 'Major 9th',   letterOffset: 1 },
+  { semitones: 17, short: 'P11', name: 'Perfect 11th', letterOffset: 3 },
+  { semitones: 21, short: 'M13', name: 'Major 13th',  letterOffset: 5 },
+];
+
+export const ALL_INTERVALS = [...INTERVALS, ...COMPOUND_INTERVALS];
 
 export const INTERVAL_PRESETS = [
   { label: 'Core (3rds, 4th, 5th, 8ve)', semitones: [3, 4, 5, 7, 12] },
@@ -71,17 +69,28 @@ export const INTERVAL_PRESETS = [
 ];
 
 export const TRIAD_QUALITIES = [
-  { key: 'major',      name: 'Major',      short: 'Maj', intervals: [0, 4, 7] },
-  { key: 'minor',      name: 'Minor',      short: 'Min', intervals: [0, 3, 7] },
-  { key: 'diminished', name: 'Diminished', short: 'Dim', intervals: [0, 3, 6] },
-  { key: 'augmented',  name: 'Augmented',  short: 'Aug', intervals: [0, 4, 8] },
+  { key: 'maj', name: 'Major',      short: 'Maj', intervals: [0, 4, 7], degrees: ['R', '3', '5'] },
+  { key: 'min', name: 'Minor',      short: 'Min', intervals: [0, 3, 7], degrees: ['R', 'b3', '5'] },
+  { key: 'dim', name: 'Diminished', short: 'Dim', intervals: [0, 3, 6], degrees: ['R', 'b3', 'b5'] },
+  { key: 'aug', name: 'Augmented',  short: 'Aug', intervals: [0, 4, 8], degrees: ['R', '3', '#5'] },
 ];
 
 export const TRIAD_INVERSIONS = [
-  { key: 'root',   name: 'Root Position', short: 'Root Pos', bassToneIndex: 0 },
-  { key: 'first',  name: '1st Inversion', short: '1st Inv',  bassToneIndex: 1 },
-  { key: 'second', name: '2nd Inversion', short: '2nd Inv',  bassToneIndex: 2 },
-  { key: 'any',    name: 'Any Inversion', short: 'Any Inv',  bassToneIndex: null },
+  { key: 'root', label: 'Root Pos', order: [0, 1, 2] },
+  { key: '1st',  label: '1st Inv',  order: [1, 2, 0] },
+  { key: '2nd',  label: '2nd Inv',  order: [2, 0, 1] },
+];
+
+export const SEVENTH_QUALITIES = [
+  { key: 'maj7', name: 'Major 7th',         short: 'maj7', third: 4, seventh: 11, thirdDeg: '3',  seventhDeg: '7' },
+  { key: 'dom7', name: 'Dominant 7th',      short: '7',    third: 4, seventh: 10, thirdDeg: '3',  seventhDeg: 'b7' },
+  { key: 'm7',   name: 'Minor 7th',         short: 'm7',   third: 3, seventh: 10, thirdDeg: 'b3', seventhDeg: 'b7' },
+  { key: 'm7b5', name: 'Half-Diminished 7', short: 'm7b5', third: 3, seventh: 10, fifth: 6, thirdDeg: 'b3', seventhDeg: 'b7' },
+];
+
+export const SHELL_VOICING_TYPES = [
+  { key: 'R-3-7', label: 'R–3–7 Shell', roles: ['root', 'third', 'seventh'] },
+  { key: 'R-7-3', label: 'R–7–3 Shell', roles: ['root', 'seventh', 'third'] },
 ];
 
 export function midiToFreq(midi) {
@@ -112,13 +121,22 @@ export function formatMidiNote(midi, accidentalMode = 'both') {
   return `${formatPitchClass(midiToPitchClass(midi), accidentalMode)}${midiToOctave(midi)}`;
 }
 
+export function ordinal(n) {
+  const suffixes = ['th', 'st', 'nd', 'rd'];
+  const v = n % 100;
+  return n + (suffixes[(v - 20) % 10] || suffixes[v] || suffixes[0]);
+}
+
+// =========================================================
+// TRUE DIATONIC ENHARMONIC SPELLING
+// =========================================================
 function signedPcDiff(targetPc, naturalPc) {
   let d = ((targetPc - naturalPc) % 12 + 12) % 12;
   if (d > 6) d -= 12;
   return d;
 }
 
-function accidentalSuffix(diff) {
+function accStr(diff) {
   if (diff === 0) return '';
   if (diff === 1) return '#';
   if (diff === -1) return 'b';
@@ -127,91 +145,94 @@ function accidentalSuffix(diff) {
   return '';
 }
 
-function candidateRootSpellings(pc, accidentalMode = 'both') {
-  const norm = midiToPitchClass(pc);
+function pickRootCandidate(rootPc, accidentalMode = 'both') {
+  const norm = midiToPitchClass(rootPc);
   const natIdx = LETTER_PCS.indexOf(norm);
   if (natIdx !== -1) {
-    return [{ letterIdx: natIdx, acc: 0, name: LETTERS[natIdx], bias: 0 }];
+    return [{ letterIdx: natIdx, name: LETTERS[natIdx], bias: 0 }];
   }
-
   const sharpIdx = LETTER_PCS.indexOf(midiToPitchClass(norm - 1));
   const flatIdx = LETTER_PCS.indexOf(midiToPitchClass(norm + 1));
-  const sharpBias = accidentalMode === 'sharps' ? -0.4 : accidentalMode === 'flats' ? 0.6 : (norm === 6 ? -0.1 : 0.05);
-  const flatBias = accidentalMode === 'flats' ? -0.4 : accidentalMode === 'sharps' ? 0.6 : (norm === 6 ? 0.1 : -0.05);
-
   return [
-    { letterIdx: sharpIdx, acc: 1, name: `${LETTERS[sharpIdx]}#`, bias: sharpBias },
-    { letterIdx: flatIdx, acc: -1, name: `${LETTERS[flatIdx]}b`, bias: flatBias },
+    {
+      letterIdx: sharpIdx,
+      name: `${LETTERS[sharpIdx]}#`,
+      bias: accidentalMode === 'sharps' ? -0.7 : accidentalMode === 'flats' ? 0.9 : (norm === 6 ? -0.15 : 0.15),
+    },
+    {
+      letterIdx: flatIdx,
+      name: `${LETTERS[flatIdx]}b`,
+      bias: accidentalMode === 'flats' ? -0.7 : accidentalMode === 'sharps' ? 0.9 : (norm === 6 ? 0.15 : -0.15),
+    },
   ];
 }
 
-function spellFromLetter(letterIdx, targetPc, fallbackMode = 'both') {
-  const idx = ((letterIdx % 7) + 7) % 7;
-  const diff = signedPcDiff(targetPc, LETTER_PCS[idx]);
-  const rawName = `${LETTERS[idx]}${accidentalSuffix(diff)}`;
-  const isAwkwardWhiteAcc = rawName === 'E#' || rawName === 'Fb' || rawName === 'B#' || rawName === 'Cb';
-  const penalty =
-    (Math.abs(diff) > 1 ? 10 : Math.abs(diff) * 0.4) +
-    (isAwkwardWhiteAcc ? 3.5 : 0);
+/**
+ * Spells a root + interval target diatonically (e.g., D + M3 -> F#, E + m3 -> G, C + m2 -> Db).
+ */
+export function spellIntervalPair(rootPc, semitones, direction = 'asc', accidentalMode = 'both') {
+  const cleanMode = accidentalMode === 'natural' ? 'both' : accidentalMode;
+  const intDef = getIntervalBySemitones(semitones);
+  const offset = intDef?.letterOffset ?? 0;
+  const normRoot = midiToPitchClass(rootPc);
+  const targetPc = direction === 'desc'
+    ? midiToPitchClass(normRoot - semitones)
+    : midiToPitchClass(normRoot + semitones);
 
-  const displayName = Math.abs(diff) > 1
-    ? formatPitchClass(targetPc, fallbackMode === 'natural' ? 'sharps' : fallbackMode)
-    : rawName;
-
-  return { name: displayName, rawName, diff, penalty };
-}
-
-export function spellIntervalNotes(rootMidi, signedSemitones, accidentalMode = 'both') {
-  const rootPc = midiToPitchClass(rootMidi);
-  const targetPc = midiToPitchClass(rootMidi + signedSemitones);
-  const absSemi = Math.abs(signedSemitones);
-  const dir = signedSemitones >= 0 ? 1 : -1;
-
-  const stepOptions = absSemi === 6 ? [3, 4] : [INTERVAL_LETTER_STEPS[absSemi] ?? 0];
-  const roots = candidateRootSpellings(rootPc, accidentalMode);
-
+  const candidates = pickRootCandidate(normRoot, cleanMode);
   let best = null;
-  for (const r of roots) {
-    for (const step of stepOptions) {
-      const targetLetterIdx = r.letterIdx + dir * step;
-      const spelled = spellFromLetter(targetLetterIdx, targetPc, accidentalMode);
-      const score = spelled.penalty + Math.abs(r.acc) * 0.3 + r.bias;
-      if (!best || score < best.score) {
-        best = { rootName: r.name, targetName: spelled.name, score };
-      }
-    }
-  }
 
-  return best || {
-    rootName: formatPitchClass(rootPc, accidentalMode),
-    targetName: formatPitchClass(targetPc, accidentalMode),
-  };
-}
+  for (const cand of candidates) {
+    const tLetterIdx = direction === 'desc'
+      ? (cand.letterIdx - offset + 7) % 7
+      : (cand.letterIdx + offset) % 7;
+    const diff = signedPcDiff(targetPc, LETTER_PCS[tLetterIdx]);
+    const rawTarget = `${LETTERS[tLetterIdx]}${accStr(diff)}`;
+    const awkward = rawTarget === 'E#' || rawTarget === 'Fb' || rawTarget === 'B#' || rawTarget === 'Cb';
+    const score = cand.bias + (Math.abs(diff) > 1 ? 8 : Math.abs(diff) * 0.35) + (awkward ? 2.5 : 0);
 
-export function spellTriadNotes(rootPc, qualityKey, accidentalMode = 'both') {
-  const q = getTriadQuality(qualityKey);
-  const tonePcs = q.intervals.map((s) => midiToPitchClass(rootPc + s));
-  const roots = candidateRootSpellings(rootPc, accidentalMode);
+    const targetName = Math.abs(diff) > 1
+      ? (cleanMode === 'flats' ? NOTE_NAMES_FLAT[targetPc] : NOTE_NAMES_SHARP[targetPc])
+      : rawTarget;
 
-  let best = null;
-  for (const r of roots) {
-    const third = spellFromLetter(r.letterIdx + 2, tonePcs[1], accidentalMode);
-    const fifth = spellFromLetter(r.letterIdx + 4, tonePcs[2], accidentalMode);
-    const score = third.penalty + fifth.penalty + Math.abs(r.acc) * 0.35 + r.bias;
     if (!best || score < best.score) {
-      best = { names: [r.name, third.name, fifth.name], score };
+      best = { rootName: cand.name, targetName, score };
     }
   }
-
-  return best
-    ? best.names
-    : tonePcs.map((pc) => formatPitchClass(pc, accidentalMode === 'natural' ? 'sharps' : accidentalMode));
+  return best;
 }
 
-export function ordinal(n) {
-  const suffixes = ['th', 'st', 'nd', 'rd'];
-  const v = n % 100;
-  return n + (suffixes[(v - 20) % 10] || suffixes[v] || suffixes[0]);
+/**
+ * Spells a chord root and its intervals diatonically (e.g., F# dim -> F#, A, C).
+ */
+export function spellChordTones(rootPc, intervals, letterOffsets, accidentalMode = 'both') {
+  const cleanMode = accidentalMode === 'natural' ? 'both' : accidentalMode;
+  const normRoot = midiToPitchClass(rootPc);
+  const candidates = pickRootCandidate(normRoot, cleanMode);
+  let best = null;
+
+  for (const cand of candidates) {
+    let score = cand.bias;
+    const names = [];
+    const byPc = {};
+    for (let i = 0; i < intervals.length; i++) {
+      const targetPc = midiToPitchClass(normRoot + intervals[i]);
+      const lIdx = (cand.letterIdx + (letterOffsets[i] ?? 0)) % 7;
+      const diff = signedPcDiff(targetPc, LETTER_PCS[lIdx]);
+      const raw = `${LETTERS[lIdx]}${accStr(diff)}`;
+      const awkward = raw === 'E#' || raw === 'Fb' || raw === 'B#' || raw === 'Cb';
+      score += (Math.abs(diff) > 1 ? 8 : Math.abs(diff) * 0.35) + (awkward ? 2.5 : 0);
+      const finalName = Math.abs(diff) > 1
+        ? (cleanMode === 'flats' ? NOTE_NAMES_FLAT[targetPc] : NOTE_NAMES_SHARP[targetPc])
+        : raw;
+      names.push(finalName);
+      byPc[targetPc] = finalName;
+    }
+    if (!best || score < best.score) {
+      best = { rootName: cand.name, names, byPc, score };
+    }
+  }
+  return best;
 }
 
 export function getStringInfo(tuningMidis, stringIndex, accidentalMode = 'sharps') {
@@ -248,40 +269,20 @@ export function getNoteChoices(accidentalMode = 'both') {
 }
 
 export function getIntervalBySemitones(semitones) {
-  return INTERVALS.find((item) => item.semitones === semitones) || null;
+  return ALL_INTERVALS.find((item) => item.semitones === semitones) || null;
 }
 
-export function getIntervalChoices(activeIntervals) {
+export function getIntervalChoices(activeIntervals, includeCompound = false) {
+  const sourceList = includeCompound ? ALL_INTERVALS : INTERVALS;
   const activeSet = new Set(activeIntervals);
-  const filtered = INTERVALS.filter((item) => activeSet.has(item.semitones));
+  const filtered = sourceList.filter((item) => activeSet.has(item.semitones));
   return filtered.length > 0 ? filtered : INTERVALS;
 }
 
-export function getTriadQuality(key) {
-  return TRIAD_QUALITIES.find((q) => q.key === key) || TRIAD_QUALITIES[0];
-}
-
-export function getTriadInversion(key) {
-  return TRIAD_INVERSIONS.find((inv) => inv.key === key) || TRIAD_INVERSIONS[0];
-}
-
-export function getTriadTonePcs(rootPc, qualityKey) {
-  const q = getTriadQuality(qualityKey);
-  return q.intervals.map((step) => midiToPitchClass(rootPc + step));
-}
-
-export function formatStringSetLabel(tuningMidis, stringIndices, accidentalMode = 'sharps') {
-  const sortedLowToHigh = [...stringIndices].sort((a, b) => a - b);
-  const nums = [...sortedLowToHigh]
-    .reverse()
-    .map((s) => tuningMidis.length - s)
-    .join('-');
-  const names = sortedLowToHigh
-    .map((s) => getStringInfo(tuningMidis, s, accidentalMode).shortLabel)
-    .join('-');
-  return `Str ${nums} (${names})`;
-}
-
+/**
+ * Builds every valid (stringIndex, fret) position matching current user settings
+ * for Name That Note and Note Finder drills.
+ */
 export function buildQuestionPool(settings) {
   const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
   const pool = [];
@@ -303,13 +304,17 @@ export function buildQuestionPool(settings) {
   return pool;
 }
 
-export function buildIntervalQuestionMap(settings) {
+/**
+ * Builds playable interval pairs grouped by semitone distance.
+ * Supports optional compound intervals (m9, M9, P11, M13) when in 0-12 range.
+ */
+export function buildIntervalQuestionMap(settings, { includeCompound = false } = {}) {
   const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
-  const allowedSemitones = new Set(
-    Array.isArray(settings.activeIntervals) && settings.activeIntervals.length > 0
-      ? settings.activeIntervals
-      : INTERVALS.map((i) => i.semitones)
-  );
+  const baseAllowed = Array.isArray(settings.activeIntervals) && settings.activeIntervals.length > 0
+    ? settings.activeIntervals
+    : INTERVALS.map((i) => i.semitones);
+  const compoundList = includeCompound ? COMPOUND_INTERVALS.map((c) => c.semitones) : [];
+  const allowedSemitones = new Set([...baseAllowed, ...compoundList]);
   const directionPref = settings.intervalDirection || 'asc';
 
   const positions = [];
@@ -348,9 +353,12 @@ export function buildIntervalQuestionMap(settings) {
       const involvesOpen = root.fret === 0 || target.fret === 0;
 
       const pair = { root, target, semitones, signedSemitones: delta, direction };
+
+      const maxStrings = semitones > 12 ? 5 : 3;
+      const maxFretReach = semitones > 12 ? 6 : 4;
       const isComfortable =
-        stringSpan <= 3 &&
-        (involvesOpen ? Math.max(root.fret, target.fret) <= 5 || fretSpan <= 4 : fretSpan <= 4);
+        stringSpan <= maxStrings &&
+        (involvesOpen ? Math.max(root.fret, target.fret) <= 5 || fretSpan <= maxFretReach : fretSpan <= maxFretReach);
 
       if (isComfortable) {
         if (!comfortableMap.has(semitones)) comfortableMap.set(semitones, []);
@@ -365,157 +373,278 @@ export function buildIntervalQuestionMap(settings) {
   const result = new Map();
   for (const semitones of allowedSemitones) {
     const list = comfortableMap.get(semitones) || fallbackMap.get(semitones);
-    if (list && list.length > 0) result.set(semitones, list);
+    if (list && list.length > 0) {
+      result.set(semitones, list);
+    }
   }
+
   return result;
+}
+
+// =========================================================
+// TRIAD VOICINGS (Close Contiguous + Open/Spread + Chains)
+// =========================================================
+export function getTriadStringSets(totalStrings, includeSpread = false) {
+  const sets = [];
+  // Contiguous 3-string sets (e.g. 0-1-2, 1-2-3, 2-3-4, 3-4-5)
+  for (let s = 0; s <= totalStrings - 3; s++) {
+    sets.push({ strings: [s, s + 1, s + 2], spread: false, label: `${totalStrings - s}-${totalStrings - s - 1}-${totalStrings - s - 2}` });
+  }
+  if (includeSpread && totalStrings >= 5) {
+    // Non-contiguous open/spread string sets (e.g. 6-4-2 = [0,2,4], 5-3-1 = [1,3,5])
+    sets.push({ strings: [0, 2, 4], spread: true, label: `${totalStrings}-${totalStrings - 2}-${totalStrings - 4} (Spread)` });
+    if (totalStrings >= 6) {
+      sets.push({ strings: [1, 3, 5], spread: true, label: `${totalStrings - 1}-${totalStrings - 3}-${totalStrings - 5} (Spread)` });
+    }
+  }
+  return sets;
+}
+
+export function findTriadVoicings({
+  rootPc,
+  qualityKey,
+  inversionKey,
+  stringSet,
+  tuningMidis,
+  minFret,
+  maxFret,
+  maxSpan = 4,
+}) {
+  const qual = TRIAD_QUALITIES.find((q) => q.key === qualityKey) || TRIAD_QUALITIES[0];
+  const inv = TRIAD_INVERSIONS.find((i) => i.key === inversionKey) || TRIAD_INVERSIONS[0];
+  const [sLow, sMid, sHigh] = stringSet.strings;
+
+  const toneIndices = inv.order; // [bassToneIdx, midToneIdx, topToneIdx]
+  const targetPcs = toneIndices.map((idx) => midiToPitchClass(rootPc + qual.intervals[idx]));
+  const targetDegs = toneIndices.map((idx) => qual.degrees[idx]);
+
+  const fretOptions = [0, 1, 2].map((i) => {
+    const sIdx = stringSet.strings[i];
+    const openPc = midiToPitchClass(tuningMidis[sIdx]);
+    const frets = [];
+    for (let f = minFret; f <= maxFret; f++) {
+      if (midiToPitchClass(openPc + f) === targetPcs[i]) frets.push(f);
+    }
+    return frets;
+  });
+
+  const voicings = [];
+  for (const f0 of fretOptions[0]) {
+    for (const f1 of fretOptions[1]) {
+      for (const f2 of fretOptions[2]) {
+        const fretted = [f0, f1, f2].filter((f) => f > 0);
+        const span = fretted.length > 1 ? Math.max(...fretted) - Math.min(...fretted) : 0;
+        const openReach = [f0, f1, f2].includes(0) ? Math.max(f0, f1, f2) : 0;
+        if (span > maxSpan || (openReach > 5 && span > maxSpan)) continue;
+
+        const notes = [
+          { stringIndex: sLow,  fret: f0, midi: tuningMidis[sLow] + f0,  pc: targetPcs[0], degree: targetDegs[0], isRoot: toneIndices[0] === 0 },
+          { stringIndex: sMid,  fret: f1, midi: tuningMidis[sMid] + f1,  pc: targetPcs[1], degree: targetDegs[1], isRoot: toneIndices[1] === 0 },
+          { stringIndex: sHigh, fret: f2, midi: tuningMidis[sHigh] + f2, pc: targetPcs[2], degree: targetDegs[2], isRoot: toneIndices[2] === 0 },
+        ];
+        const avgFret = (f0 + f1 + f2) / 3;
+        voicings.push({
+          rootPc,
+          quality: qual,
+          inversion: inv,
+          stringSet,
+          notes,
+          avgFret,
+        });
+      }
+    }
+  }
+  return voicings;
 }
 
 export function buildTriadQuestionPool(settings) {
   const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
-  const activeSet = new Set(settings.activeStrings);
   const totalStrings = tuning.midis.length;
+  if (totalStrings < 3) return [];
 
-  const stringSets = [];
-  for (let s = 0; s <= totalStrings - 3; s++) {
-    if (activeSet.has(s) && activeSet.has(s + 1) && activeSet.has(s + 2)) {
-      stringSets.push([s, s + 1, s + 2]);
-    }
-  }
+  const activeSet = new Set(settings.activeStrings);
+  const stringSets = getTriadStringSets(totalStrings, Boolean(settings.triadSpread))
+    .filter((ss) => ss.strings.every((s) => activeSet.has(s)));
   if (stringSets.length === 0) return [];
 
-  const qualities = (Array.isArray(settings.triadQualities) && settings.triadQualities.length > 0)
+  const allowedQualities = Array.isArray(settings.triadQualities) && settings.triadQualities.length > 0
     ? settings.triadQualities
-    : ['major', 'minor'];
-  const inversions = (Array.isArray(settings.triadInversions) && settings.triadInversions.length > 0)
+    : ['maj', 'min'];
+  const allowedInversions = Array.isArray(settings.triadInversions) && settings.triadInversions.length > 0
     ? settings.triadInversions
-    : ['root', 'first', 'second', 'any'];
+    : ['root', '1st', '2nd'];
+
   const roots = settings.accidentalMode === 'natural'
     ? [0, 2, 4, 5, 7, 9, 11]
     : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
   const pool = [];
-
-  for (const stringSet of stringSets) {
-    const [s0, s1, s2] = stringSet;
-    const o0 = tuning.midis[s0];
-    const o1 = tuning.midis[s1];
-    const o2 = tuning.midis[s2];
-
-    for (const rootPc of roots) {
-      for (const qualityKey of qualities) {
-        const tonePcs = getTriadTonePcs(rootPc, qualityKey);
-        const toneSet = new Set(tonePcs);
-        const voicingsByInv = { root: [], first: [], second: [], any: [] };
-
-        for (let f0 = settings.minFret; f0 <= settings.maxFret; f0++) {
-          const m0 = o0 + f0;
-          const pc0 = midiToPitchClass(m0);
-          if (!toneSet.has(pc0)) continue;
-
-          for (let f1 = settings.minFret; f1 <= settings.maxFret; f1++) {
-            const m1 = o1 + f1;
-            if (m1 <= m0) continue;
-            const pc1 = midiToPitchClass(m1);
-            if (!toneSet.has(pc1) || pc1 === pc0) continue;
-
-            for (let f2 = settings.minFret; f2 <= settings.maxFret; f2++) {
-              const m2 = o2 + f2;
-              if (m2 <= m1) continue;
-              const pc2 = midiToPitchClass(m2);
-              if (!toneSet.has(pc2) || pc2 === pc0 || pc2 === pc1) continue;
-
-              const fretted = [f0, f1, f2].filter((f) => f > 0);
-              const hasOpen = fretted.length < 3;
-              if (fretted.length > 0) {
-                const span = Math.max(...fretted) - Math.min(...fretted);
-                if (span > 4) continue;
-                if (hasOpen && Math.max(...fretted) > 5) continue;
-              }
-
-              const voicing = [
-                { stringIndex: s0, fret: f0, midi: m0, pitchClass: pc0 },
-                { stringIndex: s1, fret: f1, midi: m1, pitchClass: pc1 },
-                { stringIndex: s2, fret: f2, midi: m2, pitchClass: pc2 },
-              ];
-
-              let invKey = 'root';
-              if (pc0 === tonePcs[1]) invKey = 'first';
-              else if (pc0 === tonePcs[2]) invKey = 'second';
-
-              voicingsByInv[invKey].push(voicing);
-              voicingsByInv.any.push(voicing);
-            }
-          }
+  for (const rootPc of roots) {
+    for (const qualityKey of allowedQualities) {
+      for (const inversionKey of allowedInversions) {
+        for (const stringSet of stringSets) {
+          const found = findTriadVoicings({
+            rootPc,
+            qualityKey,
+            inversionKey,
+            stringSet,
+            tuningMidis: tuning.midis,
+            minFret: settings.minFret,
+            maxFret: settings.maxFret,
+            maxSpan: stringSet.spread ? 5 : 4,
+          });
+          pool.push(...found);
         }
+      }
+    }
+  }
+  return pool;
+}
 
-        const spelledNames = spellTriadNotes(rootPc, qualityKey, settings.accidentalMode);
-        for (const invKey of inversions) {
-          const validVoicings = voicingsByInv[invKey];
-          if (validVoicings && validVoicings.length > 0) {
-            pool.push({
-              stringSet,
-              rootPc,
-              qualityKey,
-              inversionKey: invKey,
-              tonePcs,
-              spelledNames,
-              sampleVoicing: validVoicings[0],
-              voicings: validVoicings,
-            });
+/**
+ * Generates a 3–4 chord Voice-Leading Chain on a single 3-string set,
+ * minimizing average fret distance between consecutive inversions.
+ */
+export function buildVoiceLeadingChain(settings, chainLen = 4) {
+  const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+  const totalStrings = tuning.midis.length;
+  const activeSet = new Set(settings.activeStrings);
+  const stringSets = getTriadStringSets(totalStrings, Boolean(settings.triadSpread))
+    .filter((ss) => ss.strings.every((s) => activeSet.has(s)));
+  if (stringSets.length === 0) return [];
+
+  const stringSet = stringSets[Math.floor(Math.random() * stringSets.length)];
+  const roots = settings.accidentalMode === 'natural'
+    ? [0, 2, 4, 5, 7, 9, 11]
+    : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+  const tonic = roots[Math.floor(Math.random() * roots.length)];
+
+  // Classic I - IV - V - I or i - iv - V - i style progression
+  const isMinor = Math.random() < 0.35;
+  const steps = isMinor
+    ? [
+        { rootPc: tonic, qualityKey: 'min' },
+        { rootPc: midiToPitchClass(tonic + 5), qualityKey: 'min' },
+        { rootPc: midiToPitchClass(tonic + 7), qualityKey: 'maj' },
+        { rootPc: tonic, qualityKey: 'min' },
+      ]
+    : [
+        { rootPc: tonic, qualityKey: 'maj' },
+        { rootPc: midiToPitchClass(tonic + 5), qualityKey: 'maj' },
+        { rootPc: midiToPitchClass(tonic + 7), qualityKey: 'maj' },
+        { rootPc: tonic, qualityKey: 'maj' },
+      ];
+
+  const chain = [];
+  let prevAvgFret = null;
+
+  for (const step of steps.slice(0, chainLen)) {
+    const candidates = [];
+    for (const inv of TRIAD_INVERSIONS) {
+      candidates.push(
+        ...findTriadVoicings({
+          rootPc: step.rootPc,
+          qualityKey: step.qualityKey,
+          inversionKey: inv.key,
+          stringSet,
+          tuningMidis: tuning.midis,
+          minFret: settings.minFret,
+          maxFret: settings.maxFret,
+          maxSpan: stringSet.spread ? 5 : 4,
+        })
+      );
+    }
+    if (candidates.length === 0) return [];
+
+    if (prevAvgFret === null) {
+      const pick = candidates[Math.floor(Math.random() * candidates.length)];
+      chain.push(pick);
+      prevAvgFret = pick.avgFret;
+    } else {
+      candidates.sort((a, b) => Math.abs(a.avgFret - prevAvgFret) - Math.abs(b.avgFret - prevAvgFret));
+      const pick = candidates[0];
+      chain.push(pick);
+      prevAvgFret = pick.avgFret;
+    }
+  }
+
+  return chain;
+}
+
+// =========================================================
+// 7TH CHORD SHELL VOICINGS (R-3-7 & R-7-3)
+// =========================================================
+export function buildSeventhShellPool(settings) {
+  const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+  const totalStrings = tuning.midis.length;
+  if (totalStrings < 4) return [];
+
+  const activeSet = new Set(settings.activeStrings);
+  // Classic guitar shell string sets: [lowRoot, mid, high] (e.g. [0,2,3], [1,2,3], [1,3,4])
+  const candidateSets = [
+    [0, 2, 3],
+    [1, 2, 3],
+    [1, 3, 4],
+    [0, 1, 2],
+    [2, 3, 4],
+  ].filter((ss) => ss.every((s) => s < totalStrings && activeSet.has(s)));
+
+  if (candidateSets.length === 0) return [];
+
+  const roots = settings.accidentalMode === 'natural'
+    ? [0, 2, 4, 5, 7, 9, 11]
+    : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+
+  const pool = [];
+  for (const rootPc of roots) {
+    for (const qual of SEVENTH_QUALITIES) {
+      for (const shape of SHELL_VOICING_TYPES) {
+        const pcs = shape.roles.map((r) => {
+          if (r === 'root') return rootPc;
+          if (r === 'third') return midiToPitchClass(rootPc + qual.third);
+          return midiToPitchClass(rootPc + qual.seventh);
+        });
+        const degs = shape.roles.map((r) => {
+          if (r === 'root') return 'R';
+          if (r === 'third') return qual.thirdDeg;
+          return qual.seventhDeg;
+        });
+
+        for (const ss of candidateSets) {
+          const fretsPerStr = ss.map((sIdx, i) => {
+            const openPc = midiToPitchClass(tuning.midis[sIdx]);
+            const out = [];
+            for (let f = settings.minFret; f <= settings.maxFret; f++) {
+              if (midiToPitchClass(openPc + f) === pcs[i]) out.push(f);
+            }
+            return out;
+          });
+
+          for (const f0 of fretsPerStr[0]) {
+            for (const f1 of fretsPerStr[1]) {
+              for (const f2 of fretsPerStr[2]) {
+                const fretted = [f0, f1, f2].filter((f) => f > 0);
+                const span = fretted.length > 1 ? Math.max(...fretted) - Math.min(...fretted) : 0;
+                if (span > 4) continue;
+
+                const notes = [
+                  { stringIndex: ss[0], fret: f0, midi: tuning.midis[ss[0]] + f0, pc: pcs[0], degree: degs[0], role: shape.roles[0] },
+                  { stringIndex: ss[1], fret: f1, midi: tuning.midis[ss[1]] + f1, pc: pcs[1], degree: degs[1], role: shape.roles[1] },
+                  { stringIndex: ss[2], fret: f2, midi: tuning.midis[ss[2]] + f2, pc: pcs[2], degree: degs[2], role: shape.roles[2] },
+                ];
+                pool.push({
+                  rootPc,
+                  quality: qual,
+                  shape,
+                  stringSet: { strings: ss },
+                  notes,
+                });
+              }
+            }
           }
         }
       }
     }
   }
-
   return pool;
-}
-
-export function evaluateTriadSelection(selections, question, tuningMidis) {
-  if (!Array.isArray(selections) || selections.length !== 3) {
-    return { ok: false, reason: 'count' };
-  }
-
-  const targetStringSet = new Set(question.stringSet);
-  const chosenStrings = new Set(selections.map((p) => p.stringIndex));
-  const stringsMatch =
-    chosenStrings.size === 3 &&
-    [...chosenStrings].every((s) => targetStringSet.has(s));
-
-  const enriched = selections
-    .map((p) => {
-      const midi = tuningMidis[p.stringIndex] + p.fret;
-      return {
-        ...p,
-        midi,
-        pitchClass: midiToPitchClass(midi),
-        onTargetString: targetStringSet.has(p.stringIndex),
-      };
-    })
-    .sort((a, b) => a.midi - b.midi);
-
-  if (!stringsMatch) {
-    return { ok: false, reason: 'strings', notes: enriched };
-  }
-
-  const expectedSet = new Set(question.tonePcs);
-  const chosenPcs = new Set(enriched.map((n) => n.pitchClass));
-  const tonesMatch =
-    chosenPcs.size === 3 &&
-    [...chosenPcs].every((pc) => expectedSet.has(pc));
-
-  if (!tonesMatch) {
-    return { ok: false, reason: 'tones', notes: enriched };
-  }
-
-  const bassPc = enriched[0].pitchClass;
-  let actualInvKey = 'root';
-  if (bassPc === question.tonePcs[1]) actualInvKey = 'first';
-  else if (bassPc === question.tonePcs[2]) actualInvKey = 'second';
-
-  if (question.inversionKey !== 'any' && actualInvKey !== question.inversionKey) {
-    return { ok: false, reason: 'inversion', actualInvKey, notes: enriched };
-  }
-
-  return { ok: true, actualInvKey, notes: enriched };
 }

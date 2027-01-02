@@ -1,5 +1,6 @@
 // =========================================================
-// SINGINGBLADE AUDIO ENGINE — Pure Web Audio Karplus-Strong
+// PLUCKED GUITAR SYNTHESIZER (Pure Web Audio Karplus-Strong)
+// Supports single notes, melodic intervals, chords, and scales
 // =========================================================
 import { midiToFreq } from './theory.js';
 
@@ -88,7 +89,7 @@ export class GuitarSynth {
     return buffer;
   }
 
-  playMidi(midi, volume = 0.62) {
+  playMidi(midi, gainLevel = 0.65) {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
@@ -101,7 +102,7 @@ export class GuitarSynth {
     tone.frequency.setValueAtTime(3600, now);
 
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(volume, now);
+    gain.gain.setValueAtTime(gainLevel, now);
 
     src.connect(tone);
     tone.connect(gain);
@@ -109,32 +110,38 @@ export class GuitarSynth {
     src.start(now);
   }
 
-  playInterval(rootMidi, targetMidi, delayMs = 340, includeHarmonic = false) {
+  playInterval(rootMidi, targetMidi, gapMs = 420) {
     this.stopPending();
-    this.playMidi(rootMidi, 0.55);
+    this.playMidi(rootMidi, 0.65);
     this.pendingTimers.push(
       setTimeout(() => {
-        this.playMidi(targetMidi, 0.55);
-      }, delayMs)
+        this.playMidi(targetMidi, 0.65);
+      }, gapMs)
     );
-
-    if (includeHarmonic) {
-      this.pendingTimers.push(
-        setTimeout(() => {
-          this.playMidi(rootMidi, 0.44);
-          this.playMidi(targetMidi, 0.44);
-        }, delayMs + 430)
-      );
-    }
   }
 
-  playChord(midis, strumMs = 65) {
+  playIntervalMelodicThenHarmonic(rootMidi, targetMidi, gapMs = 380, harmonicDelayMs = 880) {
     this.stopPending();
-    const sorted = [...midis].sort((a, b) => a - b);
-    sorted.forEach((m, idx) => {
+    this.playMidi(rootMidi, 0.62);
+    this.pendingTimers.push(
+      setTimeout(() => {
+        this.playMidi(targetMidi, 0.62);
+      }, gapMs)
+    );
+    this.pendingTimers.push(
+      setTimeout(() => {
+        this.playMidi(rootMidi, 0.48);
+        this.playMidi(targetMidi, 0.48);
+      }, harmonicDelayMs)
+    );
+  }
+
+  playChord(midis, strumMs = 55) {
+    this.stopPending();
+    midis.forEach((m, idx) => {
       this.pendingTimers.push(
         setTimeout(() => {
-          this.playMidi(m, 0.44);
+          this.playMidi(m, 0.5);
         }, idx * strumMs)
       );
     });

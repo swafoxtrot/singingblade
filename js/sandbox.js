@@ -1,7 +1,7 @@
 // =========================================================
-// SINGINGBLADE v4 — SANDBOX MODE CONTROLLER
+// SINGINGBLADE v4.1 — SANDBOX MODE CONTROLLER
 // Sub-Tab 1: Oolimo-Inspired Chord Analyzer
-// Sub-Tab 2: Interactive Scale Explorer (Notes / Degrees / Boxes)
+// Sub-Tab 2: Interactive Scale Explorer (Notes / Degrees / Pos & CAGED)
 // =========================================================
 import {
   TUNINGS,
@@ -23,11 +23,11 @@ import { drawFretboardSvg, fitSvgToBox } from './fretboard.js';
 const SANDBOX_STORAGE_KEY = 'singingblade_v4_sandbox';
 
 const DEFAULT_SANDBOX_STATE = {
-  tab: 'chord',           // 'chord' | 'scale'
-  labelMode: 'notes',     // 'notes' | 'intervals'
-  chordFrets: [null, 3, 2, 0, 1, 0], // Default open C Major so user sees live analysis right away
+  tab: 'chord',
+  labelMode: 'notes',
+  chordFrets: [null, 3, 2, 0, 1, 0],
   selectedInterpIdx: 0,
-  scaleRootPc: 0,         // C
+  scaleRootPc: 0,
   scaleKey: 'major',
   scaleBoxId: 'all',
 };
@@ -130,7 +130,6 @@ export class SandboxController {
   }
 
   populateStaticControls() {
-    // Chord Presets dropdown
     this.el.presetSelect.innerHTML = '<option value="">Presets…</option>';
     for (const p of SANDBOX_CHORD_PRESETS) {
       const opt = document.createElement('option');
@@ -139,7 +138,6 @@ export class SandboxController {
       this.el.presetSelect.append(opt);
     }
 
-    // Scale Root dropdown (all 12 roots)
     this.el.scaleRootSelect.innerHTML = '';
     for (let pc = 0; pc < 12; pc++) {
       const opt = document.createElement('option');
@@ -149,7 +147,6 @@ export class SandboxController {
     }
     this.el.scaleRootSelect.value = String(this.state.scaleRootPc);
 
-    // Scale Type dropdown
     this.el.scaleTypeSelect.innerHTML = '';
     for (const sc of SCALES) {
       const opt = document.createElement('option');
@@ -183,7 +180,6 @@ export class SandboxController {
       this.render();
     });
 
-    // Chord Analyzer Dock
     this.el.shiftDownBtn.addEventListener('click', () => this.shiftChord(-1));
     this.el.shiftUpBtn.addEventListener('click', () => this.shiftChord(1));
 
@@ -226,7 +222,6 @@ export class SandboxController {
       this.playActiveChord(52);
     });
 
-    // Scale Explorer Dock
     this.el.scaleRootSelect.addEventListener('change', (e) => {
       this.state.scaleRootPc = Number(e.target.value);
       this.state.scaleBoxId = 'all';
@@ -322,7 +317,6 @@ export class SandboxController {
     const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
 
     if (this.state.chordFrets[stringIndex] === fret) {
-      // Tapping an existing dot removes / mutes that string
       this.state.chordFrets[stringIndex] = null;
     } else {
       this.state.chordFrets[stringIndex] = fret;
@@ -418,13 +412,11 @@ export class SandboxController {
     }
     const activeInterp = interps[this.state.selectedInterpIdx] || null;
 
-    // Header Title + Alternate Interpretation Pills
     this.el.interpBar.innerHTML = '';
     if (!activeInterp) {
       this.el.titleText.textContent = 'Tap frets to build & analyze a chord';
       this.el.subText.textContent = 'Tap a string letter (E A D G B e) to mute or open · Pick a preset below';
     } else {
-      // Keep primary symbol crisp on line 1 so alternate chips always have room on 360px phones
       this.el.titleText.textContent = interps.length > 1
         ? activeInterp.symbol
         : `${activeInterp.symbol} · ${activeInterp.qualityName}`;
@@ -452,7 +444,6 @@ export class SandboxController {
       this.el.subText.textContent = `${qualPrefix}${activeInterp.formula.join('–')} · ${activeInterp.noteNames.join('–')} · ${activeInterp.inversionLabel}${hiddenNote}`;
     }
 
-    // Shift & Playback button states
     const activeFrets = this.state.chordFrets.filter((f) => f !== null);
     const hasNotes = activeFrets.length > 0;
     this.el.shiftDownBtn.disabled = !hasNotes || Math.min(...activeFrets) - 1 < range.minFret;
@@ -461,7 +452,6 @@ export class SandboxController {
     this.el.arpChordBtn.disabled = !hasNotes;
     this.el.strumChordBtn.disabled = !hasNotes;
 
-    // Build fretboard markers & muted strings
     const mutedStrings = new Set();
     const markers = [];
 
@@ -534,7 +524,6 @@ export class SandboxController {
     this.el.scaleRootSelect.value = String(this.state.scaleRootPc);
     this.el.scaleTypeSelect.value = this.state.scaleKey;
 
-    // Populate orientation-aware position boxes
     const boxes = getScaleBoxes(this.state.scaleRootPc, tuning.midis, range.minFret, range.maxFret);
     if (!boxes.some((b) => b.id === this.state.scaleBoxId)) {
       this.state.scaleBoxId = 'all';
@@ -552,12 +541,28 @@ export class SandboxController {
     const activeBox = boxes.find((b) => b.id === this.state.scaleBoxId) || boxes[0];
     const hasBoxFilter = activeBox.id !== 'all';
 
-    // Header info
+    // Quick CAGED chips in header bar when in 0-12 landscape/desktop
     this.el.interpBar.innerHTML = '';
-    this.el.titleText.textContent = `${analysis.title} · ${analysis.degrees.join(' ')}`;
+    const cagedBoxes = boxes.filter((b) => b.cagedShape);
+    for (const cb of cagedBoxes) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = `interp-chip${this.state.scaleBoxId === cb.id ? ' active' : ''}`;
+      chip.textContent = cb.cagedShape;
+      chip.title = cb.label;
+      chip.addEventListener('click', () => {
+        this.pulseHaptic(8);
+        this.state.scaleBoxId = this.state.scaleBoxId === cb.id ? 'all' : cb.id;
+        this.saveState();
+        this.renderScaleExplorer();
+      });
+      this.el.interpBar.append(chip);
+    }
+
+    const cagedTag = activeBox.cagedShape ? ` [${activeBox.cagedShape} Shape]` : '';
+    this.el.titleText.textContent = `${analysis.title}${cagedTag} · ${analysis.degrees.join(' ')}`;
     this.el.subText.textContent = this.scaleTapMessage || `Notes: ${analysis.noteNames.join(' – ')} · Tap any dot to hear`;
 
-    // Build scale overlay markers
     const markers = [];
     for (let s = 0; s < tuning.midis.length; s++) {
       for (let f = range.minFret; f <= range.maxFret; f++) {

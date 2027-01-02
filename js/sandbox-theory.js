@@ -1,6 +1,6 @@
 // =========================================================
 // SINGINGBLADE SANDBOX THEORY ENGINE
-// Oolimo-inspired Chord Analyzer + Scale Explorer
+// Oolimo-inspired Chord Analyzer + Scale Explorer + CAGED
 // Supports any tuning, inversions/slash chords, alternate
 // interpretations, true enharmonic spelling, and CAGED boxes
 // =========================================================
@@ -10,14 +10,12 @@ import {
   formatMidiNote,
   formatPitchClass,
   getIntervalBySemitones,
-  midiToOctave,
   midiToPitchClass,
 } from './theory.js';
 
 const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 const LETTER_PCS = [0, 2, 4, 5, 7, 9, 11];
 
-// Semitone (0..11) -> default chord degree label & diatonic letter offset
 const DEGREE_INFO = {
   0:  { label: 'R',   letterOffset: 0, role: 'root' },
   1:  { label: 'b2',  letterOffset: 1, role: 'tension' },
@@ -33,15 +31,7 @@ const DEGREE_INFO = {
   11: { label: '7',   letterOffset: 6, role: 'guide' },
 };
 
-// =========================================================
-// COMPREHENSIVE GUITAR & JAZZ CHORD FORMULA TABLE
-// required: pitch classes (relative to root) that MUST exist
-// optional: pitch classes allowed (e.g. 5th or 9th in shell/extended voicings)
-// degreeMap: contextual degree names (e.g. 9 instead of 2, #11 instead of b5)
-// priority: lower = more canonical/standard when two formulas match equally
-// =========================================================
 export const CHORD_FORMULAS = [
-  // Triads & Suspended
   { suffix: '',          name: 'Major',                required: [0, 4, 7],       optional: [],       priority: 1,  degreeMap: { 4: '3', 7: '5' } },
   { suffix: 'm',         name: 'Minor',                required: [0, 3, 7],       optional: [],       priority: 1,  degreeMap: { 3: 'b3', 7: '5' } },
   { suffix: '5',         name: 'Power Chord',          required: [0, 7],          optional: [],       priority: 2,  degreeMap: { 7: '5' } },
@@ -51,7 +41,6 @@ export const CHORD_FORMULAS = [
   { suffix: 'aug',       name: 'Augmented',            required: [0, 4, 8],       optional: [],       priority: 4,  degreeMap: { 4: '3', 8: '#5' } },
   { suffix: '(b5)',      name: 'Major Flat 5',         required: [0, 4, 6],       optional: [],       priority: 8,  degreeMap: { 4: '3', 6: 'b5' } },
 
-  // 7th Chords (with realistic optional 5th for guitar shell voicings!)
   { suffix: '7',         name: 'Dominant 7th',         required: [0, 4, 10],      optional: [7],      priority: 2,  degreeMap: { 4: '3', 7: '5', 10: 'b7' } },
   { suffix: 'maj7',      name: 'Major 7th',            required: [0, 4, 11],      optional: [7],      priority: 2,  degreeMap: { 4: '3', 7: '5', 11: '7' } },
   { suffix: 'm7',        name: 'Minor 7th',            required: [0, 3, 10],      optional: [7],      priority: 2,  degreeMap: { 3: 'b3', 7: '5', 10: 'b7' } },
@@ -65,7 +54,6 @@ export const CHORD_FORMULAS = [
   { suffix: 'maj7#5',    name: 'Augmented Major 7th',  required: [0, 4, 8, 11],   optional: [],       priority: 7,  degreeMap: { 4: '3', 8: '#5', 11: '7' } },
   { suffix: 'maj7b5',    name: 'Major 7th Flat 5',     required: [0, 4, 6, 11],   optional: [],       priority: 8,  degreeMap: { 4: '3', 6: 'b5', 11: '7' } },
 
-  // 6th & Add Chords
   { suffix: '6',         name: 'Major 6th',            required: [0, 4, 9],       optional: [7],      priority: 3,  degreeMap: { 4: '3', 7: '5', 9: '6' } },
   { suffix: 'm6',        name: 'Minor 6th',            required: [0, 3, 9],       optional: [7],      priority: 4,  degreeMap: { 3: 'b3', 7: '5', 9: '6' } },
   { suffix: '6/9',       name: 'Major 6/9',            required: [0, 4, 9, 2],    optional: [7],      priority: 4,  degreeMap: { 2: '9', 4: '3', 7: '5', 9: '6' } },
@@ -76,7 +64,6 @@ export const CHORD_FORMULAS = [
   { suffix: 'm(add11)',  name: 'Minor Add 11',         required: [0, 3, 5],       optional: [7],      priority: 6,  degreeMap: { 3: 'b3', 5: '11', 7: '5' } },
   { suffix: 'sus2sus4',  name: 'Suspended 2 & 4',      required: [0, 2, 5, 7],    optional: [],       priority: 7,  degreeMap: { 2: '2', 5: '4', 7: '5' } },
 
-  // 9th, 11th, 13th & Altered Jazz Voicings
   { suffix: '9',         name: 'Dominant 9th',         required: [0, 4, 10, 2],   optional: [7],      priority: 3,  degreeMap: { 2: '9', 4: '3', 7: '5', 10: 'b7' } },
   { suffix: 'maj9',      name: 'Major 9th',            required: [0, 4, 11, 2],   optional: [7],      priority: 3,  degreeMap: { 2: '9', 4: '3', 7: '5', 11: '7' } },
   { suffix: 'm9',        name: 'Minor 9th',            required: [0, 3, 10, 2],   optional: [7],      priority: 3,  degreeMap: { 2: '9', 3: 'b3', 7: '5', 10: 'b7' } },
@@ -97,8 +84,6 @@ export const CHORD_FORMULAS = [
   { suffix: '13sus4',    name: 'Dominant 13th Sus4',   required: [0, 5, 10, 9],   optional: [7, 2],   priority: 6,  degreeMap: { 2: '9', 5: '4', 7: '5', 9: '13', 10: 'b7' } },
 ];
 
-// Starter guitar shapes (all within frets 0–5 for Portrait & Landscape compatibility!)
-// frets array is ordered Low string (0) -> High string (5), null = muted
 export const SANDBOX_CHORD_PRESETS = [
   { id: 'C',       label: 'C Major (Open)',   frets: [null, 3, 2, 0, 1, 0] },
   { id: 'G',       label: 'G Major (Open)',   frets: [3, 2, 0, 0, 0, 3] },
@@ -117,11 +102,9 @@ export const SANDBOX_CHORD_PRESETS = [
   { id: 'Em9',     label: 'Em9',              frets: [0, 2, 0, 0, 0, 2] },
   { id: 'F#m7b5',  label: 'F#m7b5 (Half-Dim)',frets: [2, null, 2, 2, 1, null] },
   { id: 'G13',     label: 'G13 (Jazz Shell)', frets: [3, null, 3, 4, 5, null] },
+  { id: 'Dm9',     label: 'Dm9',              frets: [null, 5, 3, 5, 5, null] },
 ];
 
-// =========================================================
-// ENHARMONIC ROOT & DEGREE SPELLING HELPERS
-// =========================================================
 function signedPcDiff(targetPc, naturalPc) {
   let d = ((targetPc - naturalPc) % 12 + 12) % 12;
   if (d > 6) d -= 12;
@@ -189,9 +172,6 @@ function pickBestRootSpelling(rootPc, semitoneList, degreeMap, accidentalMode = 
   return best;
 }
 
-// =========================================================
-// REAL-TIME CHORD ANALYZER (OOLIMO-INSPIRED)
-// =========================================================
 export function analyzeChordVoicing(notes, accidentalMode = 'both') {
   const cleanMode = accidentalMode === 'natural' ? 'both' : accidentalMode;
   if (!Array.isArray(notes) || notes.length === 0) {
@@ -202,7 +182,6 @@ export function analyzeChordVoicing(notes, accidentalMode = 'both') {
   const bass = sorted[0];
   const bassPc = midiToPitchClass(bass.midi);
 
-  // Deduplicate pitch classes while keeping pitch order from bass upward
   const uniquePcs = [];
   const seen = new Set();
   for (const n of sorted) {
@@ -213,7 +192,6 @@ export function analyzeChordVoicing(notes, accidentalMode = 'both') {
     }
   }
 
-  // Case 1: Single pitch class (one note or octaves)
   if (uniquePcs.length === 1) {
     const rootName = formatPitchClass(bassPc, cleanMode);
     const midiLabel = formatMidiNote(bass.midi, cleanMode);
@@ -239,7 +217,6 @@ export function analyzeChordVoicing(notes, accidentalMode = 'both') {
     };
   }
 
-  // Case 2: Two distinct pitch classes (Power Chord or Interval Dyad)
   if (uniquePcs.length === 2) {
     const secondPc = uniquePcs[1];
     const semiUp = (secondPc - bassPc + 12) % 12;
@@ -265,7 +242,6 @@ export function analyzeChordVoicing(notes, accidentalMode = 'both') {
         noteNameByPc: sp.noteMap,
       });
     } else if (semiUp === 5) {
-      // Inverted power chord (e.g., D-G = G5/D) + P4 dyad
       const spG5 = pickBestRootSpelling(secondPc, [0, 7], { 0: 'R', 7: '5' }, cleanMode);
       interpretations.push({
         symbol: `${spG5.rootName}5/${spG5.noteMap[bassPc]}`,
@@ -326,7 +302,6 @@ export function analyzeChordVoicing(notes, accidentalMode = 'both') {
     return { kind: 'dyad', interpretations: interpretations.slice(0, 3) };
   }
 
-  // Case 3: 3+ distinct pitch classes — score every candidate root against CHORD_FORMULAS
   const scored = [];
   const seenSymbols = new Set();
 
@@ -334,7 +309,6 @@ export function analyzeChordVoicing(notes, accidentalMode = 'both') {
     const relSet = new Set(uniquePcs.map((pc) => (pc - rootPc + 12) % 12));
 
     for (const formula of CHORD_FORMULAS) {
-      // Every required tone must be present
       let hasAllReq = true;
       for (const req of formula.required) {
         if (!relSet.has(req)) {
@@ -344,7 +318,6 @@ export function analyzeChordVoicing(notes, accidentalMode = 'both') {
       }
       if (!hasAllReq) continue;
 
-      // Every tone in the voicing must belong to required U optional
       const allowedSet = new Set([...formula.required, ...formula.optional]);
       let hasExtra = false;
       for (const rel of relSet) {
@@ -359,12 +332,10 @@ export function analyzeChordVoicing(notes, accidentalMode = 'both') {
       const omittedOptional = formula.optional.filter((o) => !relSet.has(o));
       const omitsFifth = omittedOptional.includes(7);
 
-      // Compute clean heuristic score (lower = better)
       let score = formula.priority * 2.2;
       if (!isRootInBass) score += 4.6;
       if (omitsFifth) score += 1.4;
       score += omittedOptional.length * 0.4;
-      // Favor interpretations with more required tones matched (more specific)
       score -= formula.required.length * 0.35;
 
       const relSorted = [...relSet].sort((a, b) => a - b);
@@ -424,13 +395,12 @@ export function analyzeChordVoicing(notes, accidentalMode = 'both') {
     }
   }
 
-  // Also check slash chords where the bass note is NOT part of the upper-structure chord (e.g. D/C, G/A)
   if (uniquePcs.length >= 4) {
     const upperPcs = uniquePcs.filter((pc) => pc !== bassPc);
     for (const rootPc of upperPcs) {
       const relSet = new Set(upperPcs.map((pc) => (pc - rootPc + 12) % 12));
       for (const formula of CHORD_FORMULAS) {
-        if (formula.priority > 4) continue; // Only clean upper-structure chords
+        if (formula.priority > 4) continue;
         const reqOk = formula.required.every((r) => relSet.has(r));
         if (!reqOk) continue;
         const allowedSet = new Set([...formula.required, ...formula.optional]);
@@ -484,7 +454,6 @@ export function analyzeChordVoicing(notes, accidentalMode = 'both') {
     return { kind: 'chord', interpretations: scored.slice(0, 4) };
   }
 
-  // Fallback for truly exotic/atonal clusters: still display exact notes & intervals from bass!
   const relFromBass = uniquePcs.map((pc) => (pc - bassPc + 12) % 12).sort((a, b) => a - b);
   const spelled = pickBestRootSpelling(bassPc, relFromBass, { 0: 'R' }, cleanMode);
   const degreeByPc = {};
@@ -526,22 +495,22 @@ export function analyzeChordVoicing(notes, accidentalMode = 'both') {
 // SCALE EXPLORER LIBRARY & CAGED / POSITION BOXES
 // =========================================================
 export const SCALES = [
-  { key: 'major',           name: 'Major (Ionian)',        intervals: [0, 2, 4, 5, 7, 9, 11], degrees: ['R', '2', '3', '4', '5', '6', '7'] },
+  { key: 'major',           name: 'Major (Ionian)',         intervals: [0, 2, 4, 5, 7, 9, 11], degrees: ['R', '2', '3', '4', '5', '6', '7'] },
   { key: 'naturalMinor',    name: 'Natural Minor (Aeolian)',intervals: [0, 2, 3, 5, 7, 8, 10], degrees: ['R', '2', 'b3', '4', '5', 'b6', 'b7'] },
-  { key: 'minorPentatonic', name: 'Minor Pentatonic',      intervals: [0, 3, 5, 7, 10],       degrees: ['R', 'b3', '4', '5', 'b7'] },
-  { key: 'majorPentatonic', name: 'Major Pentatonic',      intervals: [0, 2, 4, 7, 9],        degrees: ['R', '2', '3', '5', '6'] },
-  { key: 'blues',           name: 'Blues (Minor)',         intervals: [0, 3, 5, 6, 7, 10],    degrees: ['R', 'b3', '4', 'b5', '5', 'b7'] },
-  { key: 'majorBlues',      name: 'Major Blues',           intervals: [0, 2, 3, 4, 7, 9],     degrees: ['R', '2', 'b3', '3', '5', '6'] },
-  { key: 'dorian',          name: 'Dorian',                intervals: [0, 2, 3, 5, 7, 9, 10], degrees: ['R', '2', 'b3', '4', '5', '6', 'b7'] },
-  { key: 'mixolydian',      name: 'Mixolydian',            intervals: [0, 2, 4, 5, 7, 9, 10], degrees: ['R', '2', '3', '4', '5', '6', 'b7'] },
-  { key: 'lydian',          name: 'Lydian',                intervals: [0, 2, 4, 6, 7, 9, 11], degrees: ['R', '2', '3', '#4', '5', '6', '7'] },
-  { key: 'phrygian',        name: 'Phrygian',              intervals: [0, 1, 3, 5, 7, 8, 10], degrees: ['R', 'b2', 'b3', '4', '5', 'b6', 'b7'] },
-  { key: 'locrian',         name: 'Locrian',               intervals: [0, 1, 3, 5, 6, 8, 10], degrees: ['R', 'b2', 'b3', '4', 'b5', 'b6', 'b7'] },
-  { key: 'harmonicMinor',   name: 'Harmonic Minor',        intervals: [0, 2, 3, 5, 7, 8, 11], degrees: ['R', '2', 'b3', '4', '5', 'b6', '7'] },
-  { key: 'melodicMinor',    name: 'Melodic Minor',         intervals: [0, 2, 3, 5, 7, 9, 11], degrees: ['R', '2', 'b3', '4', '5', '6', '7'] },
-  { key: 'phrygianDom',     name: 'Phrygian Dominant',     intervals: [0, 1, 4, 5, 7, 8, 10], degrees: ['R', 'b2', '3', '4', '5', 'b6', 'b7'] },
-  { key: 'lydianDom',       name: 'Lydian Dominant',       intervals: [0, 2, 4, 6, 7, 9, 10], degrees: ['R', '2', '3', '#4', '5', '6', 'b7'] },
-  { key: 'wholeHalfDim',    name: 'Diminished (W-H)',      intervals: [0, 2, 3, 5, 6, 8, 9, 11], degrees: ['R', '2', 'b3', '4', 'b5', 'b6', '6', '7'] },
+  { key: 'minorPentatonic', name: 'Minor Pentatonic',       intervals: [0, 3, 5, 7, 10],       degrees: ['R', 'b3', '4', '5', 'b7'] },
+  { key: 'majorPentatonic', name: 'Major Pentatonic',       intervals: [0, 2, 4, 7, 9],        degrees: ['R', '2', '3', '5', '6'] },
+  { key: 'blues',           name: 'Blues (Minor)',          intervals: [0, 3, 5, 6, 7, 10],    degrees: ['R', 'b3', '4', 'b5', '5', 'b7'] },
+  { key: 'majorBlues',      name: 'Major Blues',            intervals: [0, 2, 3, 4, 7, 9],     degrees: ['R', '2', 'b3', '3', '5', '6'] },
+  { key: 'dorian',          name: 'Dorian',                 intervals: [0, 2, 3, 5, 7, 9, 10], degrees: ['R', '2', 'b3', '4', '5', '6', 'b7'] },
+  { key: 'mixolydian',      name: 'Mixolydian',             intervals: [0, 2, 4, 5, 7, 9, 10], degrees: ['R', '2', '3', '4', '5', '6', 'b7'] },
+  { key: 'lydian',          name: 'Lydian',                 intervals: [0, 2, 4, 6, 7, 9, 11], degrees: ['R', '2', '3', '#4', '5', '6', '7'] },
+  { key: 'phrygian',        name: 'Phrygian',               intervals: [0, 1, 3, 5, 7, 8, 10], degrees: ['R', 'b2', 'b3', '4', '5', 'b6', 'b7'] },
+  { key: 'locrian',         name: 'Locrian',                intervals: [0, 1, 3, 5, 6, 8, 10], degrees: ['R', 'b2', 'b3', '4', 'b5', 'b6', 'b7'] },
+  { key: 'harmonicMinor',   name: 'Harmonic Minor',         intervals: [0, 2, 3, 5, 7, 8, 11], degrees: ['R', '2', 'b3', '4', '5', 'b6', '7'] },
+  { key: 'melodicMinor',    name: 'Melodic Minor',          intervals: [0, 2, 3, 5, 7, 9, 11], degrees: ['R', '2', 'b3', '4', '5', '6', '7'] },
+  { key: 'phrygianDom',     name: 'Phrygian Dominant',      intervals: [0, 1, 4, 5, 7, 8, 10], degrees: ['R', 'b2', '3', '4', '5', 'b6', 'b7'] },
+  { key: 'lydianDom',       name: 'Lydian Dominant',        intervals: [0, 2, 4, 6, 7, 9, 10], degrees: ['R', '2', '3', '#4', '5', '6', 'b7'] },
+  { key: 'wholeHalfDim',    name: 'Diminished (W-H)',       intervals: [0, 2, 3, 5, 6, 8, 9, 11], degrees: ['R', '2', 'b3', '4', 'b5', 'b6', '6', '7'] },
 ];
 
 export function getScaleDef(scaleKey) {
@@ -588,16 +557,60 @@ export function getScaleAnalysis(rootPc, scaleKey, accidentalMode = 'both') {
 }
 
 /**
- * Generates practical 4–5 fret guitar box windows across frets 0–12 anchored to the root.
+ * Computes C-A-G-E-D shape fret windows for a given root across frets 0..12.
+ * Returns { id, cagedShape, label, minFret, maxFret }.
+ */
+export function getCagedShapes(rootPc, tuningMidis, minFret, maxFret) {
+  if (tuningMidis.length < 4 || maxFret - minFret <= 5) return [];
+
+  const normRoot = midiToPitchClass(rootPc);
+  const r6 = (normRoot - midiToPitchClass(tuningMidis[0]) + 12) % 12; // 6th string root
+  const r5 = (normRoot - midiToPitchClass(tuningMidis[1]) + 12) % 12; // 5th string root
+  const r4 = (normRoot - midiToPitchClass(tuningMidis[2]) + 12) % 12; // 4th string root
+
+  const clampWin = (start, end) => {
+    const lo = Math.max(minFret, start);
+    const hi = Math.min(maxFret, end);
+    return lo <= hi ? { minFret: lo, maxFret: hi } : null;
+  };
+
+  // Classic CAGED shapes anchored to 6th, 5th, and 4th string roots
+  const candidates = [
+    { shape: 'E', anchor: r6,     win: clampWin(Math.max(0, r6 - 1), r6 + 3) },
+    { shape: 'G', anchor: r6,     win: clampWin(Math.max(0, r6 - 3), r6 + 1) },
+    { shape: 'A', anchor: r5,     win: clampWin(Math.max(0, r5 - 1), r5 + 3) },
+    { shape: 'C', anchor: r5,     win: clampWin(Math.max(0, r5 - 3), r5 + 1) },
+    { shape: 'D', anchor: r4,     win: clampWin(Math.max(0, r4 - 1), r4 + 4) },
+  ];
+
+  const out = [];
+  for (const c of candidates) {
+    if (!c.win) continue;
+    // Skip degenerate 1-2 fret edge slivers
+    if (c.win.maxFret - c.win.minFret < 2) continue;
+    out.push({
+      id: `caged_${c.shape}`,
+      cagedShape: c.shape,
+      label: `CAGED: ${c.shape} Shape (${c.win.minFret}–${c.win.maxFret})`,
+      minFret: c.win.minFret,
+      maxFret: c.win.maxFret,
+    });
+  }
+
+  out.sort((a, b) => a.minFret - b.minFret);
+  return out;
+}
+
+/**
+ * Generates both 5 root-anchored position boxes AND C-A-G-E-D shape overlays.
  */
 export function getScaleBoxes(rootPc, tuningMidis, minFret, maxFret) {
-  const boxes = [{ id: 'all', label: `All (${minFret}–${maxFret})`, minFret, maxFret }];
+  const boxes = [{ id: 'all', label: `All (${minFret}–${maxFret})`, minFret, maxFret, cagedShape: null }];
   if (maxFret - minFret <= 5) return boxes;
 
   const lowOpenPc = midiToPitchClass(tuningMidis[0]);
   const rootFretLow = (midiToPitchClass(rootPc) - lowOpenPc + 12) % 12;
 
-  // Classic 5-position guitar neck layout spaced cleanly around the lowest-string root
   const offsets = [0, 2, 4, 7, 9];
   const rawBoxes = offsets
     .map((off) => {
@@ -608,7 +621,6 @@ export function getScaleBoxes(rootPc, tuningMidis, minFret, maxFret) {
     })
     .sort((a, b) => a.minFret - b.minFret);
 
-  // Deduplicate nearly identical fret windows
   const unique = [];
   for (const b of rawBoxes) {
     if (!unique.some((u) => u.minFret === b.minFret && u.maxFret === b.maxFret)) {
@@ -622,15 +634,17 @@ export function getScaleBoxes(rootPc, tuningMidis, minFret, maxFret) {
       label: `Pos ${idx + 1} (${b.minFret}–${b.maxFret})`,
       minFret: b.minFret,
       maxFret: b.maxFret,
+      cagedShape: null,
     });
   });
+
+  // Append CAGED shape overlays
+  const caged = getCagedShapes(rootPc, tuningMidis, minFret, maxFret);
+  boxes.push(...caged);
 
   return boxes;
 }
 
-/**
- * Returns a clean 1-octave ascending MIDI sequence starting from the lowest visible root.
- */
 export function getScalePlaybackMidis(rootPc, scaleKey, tuningMidis, minFret, maxFret) {
   const def = getScaleDef(scaleKey);
   const normRoot = midiToPitchClass(rootPc);
@@ -652,6 +666,6 @@ export function getScalePlaybackMidis(rootPc, scaleKey, tuningMidis, minFret, ma
   }
 
   const ascending = def.intervals.map((semi) => lowestRootMidi + semi);
-  ascending.push(lowestRootMidi + 12); // Resolve cleanly on the octave
+  ascending.push(lowestRootMidi + 12);
   return ascending;
 }
