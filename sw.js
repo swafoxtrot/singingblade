@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'singingblade-v8';
+const CACHE_VERSION = 'singingblade-v9';
 
 const APP_ASSETS = [
   './',
@@ -18,6 +18,7 @@ const APP_ASSETS = [
   './js/modes/triads.js',
   './js/modes/chords7.js',
   './js/modes/scales.js',
+  './js/modes/progressions.js',
   './js/app.js',
 ];
 

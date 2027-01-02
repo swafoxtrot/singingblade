@@ -1133,3 +1133,235 @@ body.reduced-motion .anim-wrong {
     padding: 2px 6px;
   }
 }
+
+/* =========================================================
+   v4.2 ADDITIONS: CATEGORIZED MENU, TOOLS POPOVER, BLITZ,
+   CUSTOM TUNING EDITOR & PROGRESSION CONTROLS
+   ========================================================= */
+.menu-category-view,
+.menu-submenu-view {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.quick-resume-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(234, 170, 103, 0.55);
+  background: linear-gradient(135deg, rgba(37, 92, 193, 0.28), rgba(234, 170, 103, 0.16));
+  color: var(--text);
+  cursor: pointer;
+  font-weight: 800;
+  transition: transform 0.12s ease, border-color 0.15s ease;
+}
+
+.quick-resume-btn:hover {
+  border-color: var(--secondary);
+}
+
+.quick-resume-btn:active {
+  transform: scale(0.99);
+}
+
+.quick-resume-label {
+  font-size: 0.85rem;
+  color: var(--secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.quick-resume-mode {
+  font-size: 0.96rem;
+  color: var(--text);
+}
+
+.category-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.category-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.12s ease, background 0.15s ease;
+}
+
+.category-card:hover {
+  border-color: var(--primary);
+  background: rgba(37, 92, 193, 0.16);
+}
+
+.category-card:active {
+  transform: scale(0.985);
+}
+
+.category-icon {
+  font-size: 1.55rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.category-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+
+.category-count {
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: var(--secondary);
+  flex-shrink: 0;
+}
+
+.submenu-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.submenu-back-btn {
+  padding: 7px 12px;
+  font-size: 0.85rem;
+}
+
+.submenu-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--secondary);
+}
+
+.mode-card-blitz {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: var(--secondary);
+}
+
+@media (max-width: 600px) {
+  .category-cards {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Practice Tools Popover */
+.tools-popover {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(234, 170, 103, 0.45);
+  background: var(--bg-panel);
+}
+
+.tool-pill-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tool-bpm-label {
+  min-width: 34px;
+  text-align: center;
+  font-weight: 800;
+  font-size: 0.88rem;
+  color: var(--text);
+}
+
+.tool-select {
+  padding: 5px 8px;
+  font-size: 0.82rem;
+  border-radius: 8px;
+}
+
+.blitz-chip {
+  background: rgba(234, 170, 103, 0.18);
+  border: 1px solid rgba(234, 170, 103, 0.5);
+  color: var(--secondary);
+}
+
+.blitz-start-btn.active {
+  background: #e05a47;
+  color: #fff;
+  border-color: #e05a47;
+}
+
+.metro-beat-active {
+  box-shadow: 0 0 0 2px var(--secondary);
+}
+
+/* Progression Controls */
+.progression-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+}
+
+.progression-controls .dock-select {
+  flex: 1 1 160px;
+  max-width: 260px;
+}
+
+.prog-focus-btn {
+  padding: 8px 12px;
+  font-size: 0.84rem;
+}
+
+/* Custom Tuning Editor */
+.custom-tuning-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.custom-tuning-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(12, 19, 34, 0.55);
+}
+
+.custom-tuning-strings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.custom-tuning-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  font-size: 0.82rem;
+  font-weight: 700;
+}

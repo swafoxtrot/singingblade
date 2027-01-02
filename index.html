@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#255CC1" />
-  <meta name="description" content="SingingBlade v4.1 — Interactive guitar fretboard trainer with drills, weak-spot analytics, and Sandbox Mode." />
+  <meta name="description" content="SingingBlade v4.2 — Interactive guitar fretboard trainer with metronome, root drone, custom tunings, capo, and jazz chord progressions." />
   <title>SingingBlade</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
@@ -26,6 +26,7 @@
 
       <div id="topbarStats" class="topbar-stats hidden" aria-label="Session score">
         <span id="wakeLockIndicator" class="stat-chip wake-chip hidden" title="Screen Wake Lock Active">☀️</span>
+        <span id="blitzTimerChip" class="stat-chip blitz-chip hidden" title="60-Second Blitz Timer">⏱ <strong id="blitzTimerText">60s</strong></span>
         <span class="stat-chip"><strong id="statScore">0/0</strong></span>
         <span class="stat-chip">🔥<strong id="statStreak">0</strong></span>
         <button id="resetStatsBtn" class="mini-icon-btn" type="button" aria-label="Reset stats" title="Reset score">
@@ -43,7 +44,7 @@
       </div>
     </header>
 
-    <!-- VIEW 1: Top-Level Mode Menu -->
+    <!-- VIEW 1: Categorized Top-Level Mode Menu + Submenus -->
     <main id="menuView" class="menu-view" aria-label="Mode selection">
       <div class="menu-hero">
         <div class="menu-hero-row">
@@ -53,52 +54,60 @@
         <p id="menuEnvBadge" class="env-badge">Portrait · Frets 0–5 · Natural Notes</p>
       </div>
 
-      <div class="mode-cards">
-        <button class="mode-card" data-mode="identify" type="button">
-          <span class="mode-card-title">Name That Note</span>
-          <span class="mode-card-desc">A fret lights up — tap the matching note name.</span>
+      <!-- Top-Level Category View -->
+      <section id="menuCategoryView" class="menu-category-view" aria-label="Practice categories">
+        <button id="quickResumeBtn" class="quick-resume-btn" type="button">
+          <span class="quick-resume-label">⚡ Quick Resume</span>
+          <span id="quickResumeMode" class="quick-resume-mode">Name That Note</span>
         </button>
 
-        <button class="mode-card" data-mode="find" type="button">
-          <span class="mode-card-title">Note Finder</span>
-          <span class="mode-card-desc">Target note named — tap its fret on the neck.</span>
-        </button>
+        <div class="category-cards">
+          <button class="category-card" data-category="notes" type="button">
+            <span class="category-icon" aria-hidden="true">🎵</span>
+            <div class="category-info">
+              <span class="mode-card-title">Notes</span>
+              <span class="mode-card-desc">Name That Note · Note Finder</span>
+            </div>
+            <span class="category-count">2 →</span>
+          </button>
 
-        <button class="mode-card" data-mode="intervalId" type="button">
-          <span class="mode-card-title">Identify Interval</span>
-          <span class="mode-card-desc">Two dots connected — tap the interval (m2–P8).</span>
-        </button>
+          <button class="category-card" data-category="intervals" type="button">
+            <span class="category-icon" aria-hidden="true">📏</span>
+            <div class="category-info">
+              <span class="mode-card-title">Intervals</span>
+              <span class="mode-card-desc">Identify · Finder · Interval Pro</span>
+            </div>
+            <span class="category-count">3 →</span>
+          </button>
 
-        <button class="mode-card" data-mode="intervalFind" type="button">
-          <span class="mode-card-title">Interval Finder</span>
-          <span class="mode-card-desc">Root shown — tap any valid target interval fret.</span>
-        </button>
+          <button class="category-card" data-category="chords" type="button">
+            <span class="category-icon" aria-hidden="true">🔺</span>
+            <div class="category-info">
+              <span class="mode-card-title">Chords &amp; Triads</span>
+              <span class="mode-card-desc">Triad Trainer · Reverse ID · 7th Shells</span>
+            </div>
+            <span class="category-count">3 →</span>
+          </button>
 
-        <button class="mode-card" data-mode="intervalPro" type="button">
-          <span class="mode-card-title">Interval Pro</span>
-          <span class="mode-card-desc">Confirm Root + Interval + Direction (Blind &amp; Compound).</span>
-        </button>
+          <button class="category-card" data-category="scales" type="button">
+            <span class="category-icon" aria-hidden="true">🎼</span>
+            <div class="category-info">
+              <span class="mode-card-title">Scales &amp; Progressions</span>
+              <span class="mode-card-desc">Scale / Mode ID · Jazz &amp; Standard Changes</span>
+            </div>
+            <span class="category-count">2 →</span>
+          </button>
+        </div>
+      </section>
 
-        <button class="mode-card" data-mode="triad" type="button">
-          <span class="mode-card-title">Triad Trainer</span>
-          <span class="mode-card-desc">Build inversions, spread grips &amp; voice-leading chains.</span>
-        </button>
-
-        <button class="mode-card" data-mode="reverseTriad" type="button">
-          <span class="mode-card-title">Reverse Triad ID</span>
-          <span class="mode-card-desc">Spot the 3-note triad — confirm Root + Quality + Inv.</span>
-        </button>
-
-        <button class="mode-card" data-mode="seventhShell" type="button">
-          <span class="mode-card-title">7th Shell Voicings</span>
-          <span class="mode-card-desc">Build jazz R–3–7 and R–7–3 shell grips on the neck.</span>
-        </button>
-
-        <button class="mode-card" data-mode="scaleId" type="button">
-          <span class="mode-card-title">Scale / Mode ID</span>
-          <span class="mode-card-desc">See scale tones &amp; hear the run — name the scale/mode.</span>
-        </button>
-      </div>
+      <!-- Category Submenu View -->
+      <section id="menuSubmenuView" class="menu-submenu-view hidden" aria-label="Category drills">
+        <div class="submenu-header">
+          <button id="submenuBackBtn" class="secondary-btn submenu-back-btn" type="button">← Categories</button>
+          <h3 id="submenuTitle" class="submenu-title">Notes</h3>
+        </div>
+        <div id="submenuCards" class="mode-cards"></div>
+      </section>
 
       <div class="menu-footer-actions">
         <button id="openSandboxBtn" class="primary-btn sandbox-entry-btn" type="button">
@@ -124,10 +133,53 @@
           <button id="replaySoundBtn" class="action-btn" type="button" aria-label="Replay audio" title="Replay (R)">
             ▶ Hear
           </button>
+          <button id="toggleToolsBtn" class="action-btn" type="button" aria-label="Practice tools" title="Metronome, Drone, Capo, Blitz">
+            ⏱ Tools
+          </button>
           <button id="nextBtn" class="action-btn" type="button" aria-label="Next question" title="Next (Space)">
             Next →
           </button>
         </div>
+      </section>
+
+      <!-- Inline Practice Tools Popover (Zero-Scroll Safe) -->
+      <section id="practiceToolsPopover" class="tools-popover hidden" aria-label="Practice tools">
+        <div class="tool-pill-group">
+          <button id="toolMetroBtn" class="chip-btn" type="button">🥁 Metro: Off</button>
+          <button id="toolBpmDown" class="chip-btn" type="button" aria-label="Decrease BPM">−</button>
+          <span id="toolBpmLabel" class="tool-bpm-label">80</span>
+          <button id="toolBpmUp" class="chip-btn" type="button" aria-label="Increase BPM">+</button>
+        </div>
+
+        <select id="toolDroneSelect" class="dock-select tool-select" aria-label="Root drone">
+          <option value="off">Drone: Off</option>
+          <option value="auto">Drone: Auto Root</option>
+          <option value="0">Drone: C</option>
+          <option value="1">Drone: C#/Db</option>
+          <option value="2">Drone: D</option>
+          <option value="3">Drone: Eb</option>
+          <option value="4">Drone: E</option>
+          <option value="5">Drone: F</option>
+          <option value="6">Drone: F#/Gb</option>
+          <option value="7">Drone: G</option>
+          <option value="8">Drone: Ab</option>
+          <option value="9">Drone: A</option>
+          <option value="10">Drone: Bb</option>
+          <option value="11">Drone: B</option>
+        </select>
+
+        <select id="toolCapoSelect" class="dock-select tool-select" aria-label="Virtual capo">
+          <option value="0">Capo: Off</option>
+          <option value="1">Capo: Fret 1</option>
+          <option value="2">Capo: Fret 2</option>
+          <option value="3">Capo: Fret 3</option>
+          <option value="4">Capo: Fret 4</option>
+          <option value="5">Capo: Fret 5</option>
+          <option value="6">Capo: Fret 6</option>
+          <option value="7">Capo: Fret 7</option>
+        </select>
+
+        <button id="toolBlitzBtn" class="chip-btn blitz-start-btn" type="button">⚡ 60s Blitz</button>
       </section>
 
       <section class="fretboard-card" aria-label="Interactive guitar fretboard">
@@ -245,6 +297,29 @@
       <div class="setting-group">
         <label for="settingTuning" class="setting-label">Instrument &amp; Tuning</label>
         <select id="settingTuning" class="select-input"></select>
+        <div class="custom-tuning-actions">
+          <button id="toggleCustomTuningBtn" class="chip-btn" type="button">+ Custom Tuning</button>
+          <button id="deleteCustomTuningBtn" class="chip-btn hidden" type="button">🗑 Delete Selected</button>
+        </div>
+        <div id="customTuningEditor" class="custom-tuning-editor hidden">
+          <input id="customTuningName" class="select-input" type="text" maxlength="36" placeholder="e.g. Open G (D G D G B D)" />
+          <div id="customTuningStrings" class="custom-tuning-strings"></div>
+          <button id="saveCustomTuningBtn" class="primary-btn" type="button">Save Custom Tuning</button>
+        </div>
+      </div>
+
+      <div class="setting-group">
+        <label for="settingCapo" class="setting-label">Virtual Capo</label>
+        <select id="settingCapo" class="select-input">
+          <option value="0">Off (Open Strings)</option>
+          <option value="1">Capo Fret 1</option>
+          <option value="2">Capo Fret 2</option>
+          <option value="3">Capo Fret 3</option>
+          <option value="4">Capo Fret 4</option>
+          <option value="5">Capo Fret 5</option>
+          <option value="6">Capo Fret 6</option>
+          <option value="7">Capo Fret 7</option>
+        </select>
       </div>
 
       <div class="setting-group">
