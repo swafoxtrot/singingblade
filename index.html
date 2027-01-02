@@ -93,8 +93,11 @@
       </div>
 
       <div class="menu-footer-actions">
+        <button id="openSandboxBtn" class="primary-btn sandbox-entry-btn" type="button">
+          🧪 Sandbox Mode · Chords &amp; Scales
+        </button>
         <button id="openHeatmapBtn" class="secondary-btn" type="button">
-          📊 Progress &amp; Heatmap
+          📊 Progress
         </button>
         <button id="menuSettingsBtn" class="secondary-btn" type="button">
           ⚙️ Settings
@@ -203,6 +206,61 @@
         <button id="heatmapBackupBtn" class="secondary-btn" type="button">⬇ Backup</button>
         <button id="heatmapRestoreBtn" class="secondary-btn" type="button">⬆ Restore</button>
         <button id="heatmapResetBtn" class="secondary-btn danger-btn" type="button">Reset Data</button>
+      </section>
+    </main>
+
+    <!-- VIEW 4: Sandbox Mode (Oolimo-Inspired Chord Analyzer + Scale Explorer) -->
+    <main id="sandboxView" class="sandbox-view hidden" aria-label="Sandbox Mode">
+      <!-- Band 1: Sub-Tabs + Label Toggle -->
+      <div class="sandbox-topbar">
+        <div class="sandbox-subtabs" role="tablist" aria-label="Sandbox tool">
+          <button id="sandboxTabChord" class="seg-btn active" role="tab" type="button">Chord Analyzer</button>
+          <button id="sandboxTabScale" class="seg-btn" role="tab" type="button">Scale Explorer</button>
+        </div>
+        <div class="sandbox-label-toggle" aria-label="Dot label mode">
+          <button id="sandboxLabelNotes" class="seg-btn active" type="button">Notes</button>
+          <button id="sandboxLabelIntervals" class="seg-btn" type="button">Intervals</button>
+        </div>
+      </div>
+
+      <!-- Band 2: Live Analysis / Scale Formula Strip -->
+      <section class="prompt-strip sandbox-info-strip" aria-live="polite">
+        <div class="sandbox-info-main">
+          <div class="sandbox-title-row">
+            <p id="sandboxTitle" class="prompt-target">C · Major</p>
+            <div id="sandboxInterpBar" class="interp-bar" aria-label="Alternate chord interpretations"></div>
+          </div>
+          <p id="sandboxSubtitle" class="feedback-inline">R–3–5 · C–E–G · Root Pos</p>
+        </div>
+      </section>
+
+      <!-- Band 3: Auto-Scaled Interactive SVG Fretboard -->
+      <section class="fretboard-card" aria-label="Sandbox guitar fretboard">
+        <div id="sandboxFit" class="fretboard-fit">
+          <svg id="sandboxSvg" class="fretboard-svg" role="img" aria-label="Sandbox guitar fretboard"></svg>
+        </div>
+      </section>
+
+      <!-- Band 4A: Chord Analyzer Action Dock -->
+      <section id="sandboxChordDock" class="sandbox-dock" aria-label="Chord analyzer controls">
+        <div class="dock-group">
+          <button id="sandboxShiftDown" class="action-btn dock-mini-btn" type="button" title="Transpose shape down 1 fret">−1</button>
+          <button id="sandboxShiftUp" class="action-btn dock-mini-btn" type="button" title="Transpose shape up 1 fret">+1</button>
+        </div>
+        <select id="sandboxPresetSelect" class="dock-select" aria-label="Load starter chord preset"></select>
+        <div class="dock-group">
+          <button id="sandboxClearBtn" class="secondary-btn" type="button">Clear</button>
+          <button id="sandboxArpBtn" class="secondary-btn" type="button" title="Arpeggiate chord">Arp</button>
+          <button id="sandboxStrumBtn" class="primary-btn" type="button" title="Strum chord">▶ Strum</button>
+        </div>
+      </section>
+
+      <!-- Band 4B: Scale Explorer Control Dock -->
+      <section id="sandboxScaleDock" class="sandbox-dock hidden" aria-label="Scale explorer controls">
+        <select id="sandboxScaleRoot" class="dock-select dock-root-select" aria-label="Scale root note"></select>
+        <select id="sandboxScaleType" class="dock-select dock-scale-select" aria-label="Scale type"></select>
+        <select id="sandboxScaleBox" class="dock-select dock-box-select" aria-label="Fretboard position box"></select>
+        <button id="sandboxPlayScaleBtn" class="primary-btn" type="button" title="Play scale ascending">▶ Play</button>
       </section>
     </main>
   </div>

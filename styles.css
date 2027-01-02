@@ -1244,3 +1244,207 @@ button:disabled {
     font-size: 0.69rem;
   }
 }
+
+/* =========================================================
+   SANDBOX MODE (v4 — CHORD ANALYZER & SCALE EXPLORER)
+   ========================================================= */
+.sandbox-entry-btn {
+  grid-column: 1 / -1;
+  border-color: var(--secondary);
+  background: linear-gradient(90deg, var(--primary) 0%, #3a4f96 58%, rgba(204, 112, 68, 0.78) 100%);
+}
+
+.sandbox-view {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.sandbox-topbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.sandbox-subtabs,
+.sandbox-label-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 3px;
+}
+
+.sandbox-subtabs {
+  flex: 1 1 auto;
+}
+
+.sandbox-label-toggle {
+  flex: 0 0 auto;
+  min-width: 132px;
+}
+
+.sandbox-info-strip {
+  padding: 6px 10px;
+}
+
+.sandbox-info-main {
+  min-width: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sandbox-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.interp-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  flex: 0 1 auto;
+  scrollbar-width: none;
+}
+
+.interp-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.interp-chip {
+  padding: 2px 8px;
+  min-height: 24px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(13, 21, 39, 0.72);
+  color: var(--text-muted);
+  font-size: 0.73rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.interp-chip.active {
+  background: var(--primary);
+  border-color: var(--secondary);
+  color: var(--text);
+}
+
+.sandbox-dock {
+  flex: 0 0 auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+.dock-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+
+.dock-mini-btn {
+  min-width: 34px;
+  padding: 0 8px;
+}
+
+.dock-select {
+  min-height: 34px;
+  min-width: 0;
+  flex: 1 1 0;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.81rem;
+  font-weight: 700;
+}
+
+.dock-root-select {
+  flex: 0 0 74px;
+}
+
+.dock-scale-select {
+  flex: 1.4 1 110px;
+}
+
+.dock-box-select {
+  flex: 0.9 1 88px;
+}
+
+@media (min-width: 640px) {
+  .menu-footer-actions {
+    grid-template-columns: 1.45fr 1fr 1fr;
+  }
+
+  .sandbox-entry-btn {
+    grid-column: auto;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .menu-footer-actions {
+    grid-template-columns: 1.45fr 1fr 1fr;
+  }
+
+  .sandbox-entry-btn {
+    grid-column: auto;
+  }
+
+  .sandbox-view {
+    gap: 4px;
+  }
+
+  .sandbox-topbar .seg-btn {
+    min-height: 25px;
+    font-size: 0.72rem;
+  }
+
+  .sandbox-info-strip {
+    padding: 3px 8px;
+  }
+
+  .sandbox-info-main {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .sandbox-title-row {
+    flex: 0 1 auto;
+  }
+
+  .sandbox-dock {
+    padding: 3px 7px;
+    gap: 5px;
+  }
+
+  .dock-select {
+    min-height: 28px;
+    height: 28px;
+    font-size: 0.76rem;
+    padding: 2px 6px;
+  }
+}

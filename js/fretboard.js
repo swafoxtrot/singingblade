@@ -1,6 +1,6 @@
 // =========================================================
 // SINGINGBLADE SVG FRETBOARD RENDERER (Vertical + Horizontal)
-// Reusable across Drills, Heatmap, and v4 Sandbox Mode
+// Shared across Drills, Heatmap, and Sandbox Mode
 // =========================================================
 import { TUNINGS, getStringInfo } from './theory.js';
 
@@ -58,7 +58,10 @@ function appendSvgDefs(svg, idPrefix, isVertical) {
 }
 
 function appendMarkerCircle(svg, cx, cy, radius, marker) {
-  const g = svgEl('g', { style: 'pointer-events: none;' });
+  const gAttrs = { style: 'pointer-events: none;' };
+  if (marker.opacity !== undefined) gAttrs.opacity = marker.opacity;
+  const g = svgEl('g', gAttrs);
+
   g.append(
     svgEl('circle', {
       cx,
@@ -91,6 +94,32 @@ function appendMarkerCircle(svg, cx, cy, radius, marker) {
   svg.append(g);
 }
 
+function appendMutedMark(svg, cx, cy, size) {
+  const g = svgEl('g', { style: 'pointer-events: none;', opacity: '0.82' });
+  const r = size * 0.5;
+  g.append(
+    svgEl('line', {
+      x1: cx - r,
+      y1: cy - r,
+      x2: cx + r,
+      y2: cy + r,
+      stroke: '#e05a47',
+      'stroke-width': 3,
+      'stroke-linecap': 'round',
+    }),
+    svgEl('line', {
+      x1: cx + r,
+      y1: cy - r,
+      x2: cx - r,
+      y2: cy + r,
+      stroke: '#e05a47',
+      'stroke-width': 3,
+      'stroke-linecap': 'round',
+    })
+  );
+  svg.append(g);
+}
+
 export function fitSvgToBox(svgNode, boxNode, vb) {
   const rect = boxNode.getBoundingClientRect();
   if (rect.width < 12 || rect.height < 12 || !vb || vb.w <= 0 || vb.h <= 0) return;
@@ -116,7 +145,10 @@ export function drawFretboardSvg(svg, options) {
     markers = [],
     connector = null,
     highlightStrings = null,
+    mutedStrings = null,
+    boxHighlight = null,
     onFretClick = null,
+    onStringLabelClick = null,
     viewBoxTarget = null,
   } = options;
 
@@ -128,12 +160,13 @@ export function drawFretboardSvg(svg, options) {
 
   const { gradId, filterId } = appendSvgDefs(svg, idPrefix, vertical);
   const activeSet = highlightStrings || new Set(activeStrings);
+  const mutedSet = mutedStrings || new Set();
   const isCustomHighlight = Boolean(highlightStrings);
 
   if (vertical) {
     const LEFT_GUTTER = 44;
     const RIGHT_PAD = 12;
-    const TOP_GUTTER = 26;
+    const TOP_GUTTER = 28;
     const BOTTOM_PAD = 12;
     const STRING_GAP = 54;
     const FRET_H = 66;
@@ -176,6 +209,28 @@ export function drawFretboardSvg(svg, options) {
           'stroke-width': 1.5,
         })
       );
+    }
+
+    // Optional Scale Box Highlight Window
+    if (boxHighlight) {
+      const bMin = Math.max(minFret, boxHighlight.minFret);
+      const bMax = Math.min(maxFret, boxHighlight.maxFret);
+      if (bMin <= bMax) {
+        const topY = fretRow(bMin).y;
+        const botY = fretRow(bMax).bottom;
+        svg.append(
+          svgEl('rect', {
+            x: boardLeft - 2,
+            y: topY,
+            width: neckW + 4,
+            height: botY - topY,
+            rx: 6,
+            fill: 'rgba(37, 92, 193, 0.2)',
+            stroke: 'rgba(234, 170, 103, 0.55)',
+            'stroke-width': 2,
+          })
+        );
+      }
     }
 
     for (const fret of frets) {
@@ -229,7 +284,8 @@ export function drawFretboardSvg(svg, options) {
 
     for (let s = 0; s < totalStrings; s++) {
       const x = stringX(s);
-      const isActive = activeSet.has(s);
+      const isMuted = mutedSet.has(s);
+      const isActive = activeSet.has(s) && !isMuted;
       const thickness = 1.5 + ((totalStrings - 1 - s) / Math.max(1, totalStrings - 1)) * 2.4;
       const info = getStringInfo(tuning.midis, s, accidentalMode);
 
@@ -241,26 +297,42 @@ export function drawFretboardSvg(svg, options) {
           y2: boardTop + neckH,
           stroke: isCustomHighlight && isActive ? 'var(--secondary)' : 'var(--string-color)',
           'stroke-width': thickness.toFixed(2),
-          opacity: isActive ? 0.92 : 0.24,
+          opacity: isActive ? 0.92 : 0.22,
         })
       );
 
-      svg.append(
-        svgEl(
-          'text',
-          {
-            x,
-            y: TOP_GUTTER - 8,
-            'text-anchor': 'middle',
-            fill: isCustomHighlight && isActive ? 'var(--secondary)' : isActive ? 'var(--accent)' : 'var(--text-muted)',
-            opacity: isActive ? 1 : 0.38,
-            'font-size': '15',
-            'font-weight': '800',
-            filter: `url(#${filterId})`,
-          },
-          info.shortLabel
-        )
+      const labelNode = svgEl(
+        'text',
+        {
+          x,
+          y: TOP_GUTTER - 8,
+          'text-anchor': 'middle',
+          fill: isMuted ? '#e05a47' : (isCustomHighlight && isActive ? 'var(--secondary)' : isActive ? 'var(--accent)' : 'var(--text-muted)'),
+          opacity: isMuted ? 0.85 : isActive ? 1 : 0.38,
+          'font-size': '15',
+          'font-weight': '800',
+          filter: `url(#${filterId})`,
+          style: onStringLabelClick ? 'cursor: pointer;' : '',
+        },
+        info.shortLabel
       );
+      if (onStringLabelClick) {
+        const hitLbl = svgEl('rect', {
+          x: x - STRING_GAP / 2,
+          y: 0,
+          width: STRING_GAP,
+          height: TOP_GUTTER,
+          class: 'fret-hit',
+        });
+        hitLbl.addEventListener('click', () => onStringLabelClick(s));
+        svg.append(labelNode, hitLbl);
+      } else {
+        svg.append(labelNode);
+      }
+
+      if (isMuted && hasOpen) {
+        appendMutedMark(svg, x, fretRow(0).cy, 15);
+      }
     }
 
     for (const fret of frets) {
@@ -383,6 +455,30 @@ export function drawFretboardSvg(svg, options) {
       );
     }
 
+    // Optional Scale Box Highlight Window
+    if (boxHighlight) {
+      const bMin = Math.max(minFret, boxHighlight.minFret);
+      const bMax = Math.min(maxFret, boxHighlight.maxFret);
+      if (bMin <= bMax) {
+        const sA = fretSlot(bMin);
+        const sB = fretSlot(bMax);
+        const leftX = Math.min(sA.x, sB.x);
+        const rightX = Math.max(sA.right, sB.right);
+        svg.append(
+          svgEl('rect', {
+            x: leftX,
+            y: boardTop - 2,
+            width: rightX - leftX,
+            height: boardH + 4,
+            rx: 6,
+            fill: 'rgba(37, 92, 193, 0.2)',
+            stroke: 'rgba(234, 170, 103, 0.55)',
+            'stroke-width': 2,
+          })
+        );
+      }
+    }
+
     for (const fret of frets) {
       if (fret === 0) continue;
       const { cx } = fretSlot(fret);
@@ -441,7 +537,8 @@ export function drawFretboardSvg(svg, options) {
     const labelX = leftHanded ? boardLeft + neckW + 17 : GUTTER_W - 17;
     for (let s = 0; s < totalStrings; s++) {
       const y = stringY(s);
-      const isActive = activeSet.has(s);
+      const isMuted = mutedSet.has(s);
+      const isActive = activeSet.has(s) && !isMuted;
       const thickness = 1.3 + ((totalStrings - 1 - s) / Math.max(1, totalStrings - 1)) * 2.1;
       const info = getStringInfo(tuning.midis, s, accidentalMode);
 
@@ -453,26 +550,43 @@ export function drawFretboardSvg(svg, options) {
           y2: y,
           stroke: isCustomHighlight && isActive ? 'var(--secondary)' : 'var(--string-color)',
           'stroke-width': thickness.toFixed(2),
-          opacity: isActive ? 0.92 : 0.24,
+          opacity: isActive ? 0.92 : 0.22,
         })
       );
 
-      svg.append(
-        svgEl(
-          'text',
-          {
-            x: labelX,
-            y: y + 4.5,
-            'text-anchor': 'middle',
-            fill: isCustomHighlight && isActive ? 'var(--secondary)' : isActive ? 'var(--accent)' : 'var(--text-muted)',
-            opacity: isActive ? 1 : 0.38,
-            'font-size': '13',
-            'font-weight': '800',
-            filter: `url(#${filterId})`,
-          },
-          info.shortLabel
-        )
+      const labelNode = svgEl(
+        'text',
+        {
+          x: labelX,
+          y: y + 4.5,
+          'text-anchor': 'middle',
+          fill: isMuted ? '#e05a47' : (isCustomHighlight && isActive ? 'var(--secondary)' : isActive ? 'var(--accent)' : 'var(--text-muted)'),
+          opacity: isMuted ? 0.85 : isActive ? 1 : 0.38,
+          'font-size': '13',
+          'font-weight': '800',
+          filter: `url(#${filterId})`,
+          style: onStringLabelClick ? 'cursor: pointer;' : '',
+        },
+        info.shortLabel
       );
+
+      if (onStringLabelClick) {
+        const hitLbl = svgEl('rect', {
+          x: leftHanded ? boardLeft + neckW : 0,
+          y: y - STRING_GAP / 2,
+          width: GUTTER_W,
+          height: STRING_GAP,
+          class: 'fret-hit',
+        });
+        hitLbl.addEventListener('click', () => onStringLabelClick(s));
+        svg.append(labelNode, hitLbl);
+      } else {
+        svg.append(labelNode);
+      }
+
+      if (isMuted && hasOpen) {
+        appendMutedMark(svg, fretSlot(0).cx, y, 12);
+      }
     }
 
     for (const fret of frets) {

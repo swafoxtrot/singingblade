@@ -48,6 +48,7 @@ import {
 } from './storage.js';
 import { WakeLockManager } from './wakelock.js';
 import { drawFretboardSvg, fitSvgToBox } from './fretboard.js';
+import { SandboxController } from './sandbox.js';
 
 // =========================================================
 // VIEWPORT HEIGHT GUARD & ORIENTATION DETECTION
@@ -165,6 +166,7 @@ const el = {
   startIntervalFindBtn: document.getElementById('startIntervalFindBtn'),
   startIntervalProBtn: document.getElementById('startIntervalProBtn'),
   startTriadBtn: document.getElementById('startTriadBtn'),
+  openSandboxBtn: document.getElementById('openSandboxBtn'),
   openHeatmapBtn: document.getElementById('openHeatmapBtn'),
   menuSettingsBtn: document.getElementById('menuSettingsBtn'),
 
@@ -189,6 +191,8 @@ const el = {
   finderHint: document.getElementById('finderHint'),
 
   heatmapView: document.getElementById('heatmapView'),
+  sandboxView: document.getElementById('sandboxView'),
+  sandboxFit: document.getElementById('sandboxFit'),
   heatmapSummary: document.getElementById('heatmapSummary'),
   heatmapInspect: document.getElementById('heatmapInspect'),
   heatmapLegend: document.getElementById('heatmapLegend'),
@@ -241,6 +245,20 @@ const wakeLock = new WakeLockManager((isActive) => {
   el.wakeLockIndicator.classList.toggle('hidden', !isActive);
 });
 
+const sandbox = new SandboxController({
+  synth,
+  getSettings: () => settings,
+  getActiveFretRange,
+  onTabNavigate: (tab) => {
+    const targetHash = buildHash('sandbox', settings.mode, drawerOpen, tab);
+    if (window.location.hash !== targetHash) {
+      window.location.hash = targetHash;
+    }
+  },
+  pulseHaptic,
+});
+
+
 // =========================================================
 // PURE HASH-BASED NAVIGATION ROUTER
 // Uses real URL hashes (#menu, #drill/<mode>, #progress,
@@ -249,32 +267,42 @@ const wakeLock = new WakeLockManager((isActive) => {
 function parseHash(rawHash = window.location.hash) {
   const clean = String(rawHash || '').replace(/^#\/?/, '').trim();
   if (!clean || clean === 'menu') {
-    return { view: 'menu', mode: settings.mode, drawer: false };
+    return { view: 'menu', mode: settings.mode, sandboxTab: sandbox.getTab(), drawer: false };
   }
   if (clean === 'menu/settings') {
-    return { view: 'menu', mode: settings.mode, drawer: true };
+    return { view: 'menu', mode: settings.mode, sandboxTab: sandbox.getTab(), drawer: true };
   }
   if (clean === 'progress') {
-    return { view: 'heatmap', mode: settings.mode, drawer: false };
+    return { view: 'heatmap', mode: settings.mode, sandboxTab: sandbox.getTab(), drawer: false };
   }
   if (clean === 'progress/settings') {
-    return { view: 'heatmap', mode: settings.mode, drawer: true };
+    return { view: 'heatmap', mode: settings.mode, sandboxTab: sandbox.getTab(), drawer: true };
   }
   const parts = clean.split('/');
+  if (parts[0] === 'sandbox') {
+    if (parts[1] === 'settings') {
+      return { view: 'sandbox', mode: settings.mode, sandboxTab: sandbox.getTab(), drawer: true };
+    }
+    const sandboxTab = parts[1] === 'scale' ? 'scale' : (parts[1] === 'chord' ? 'chord' : sandbox.getTab());
+    const drawer = parts[2] === 'settings';
+    return { view: 'sandbox', mode: settings.mode, sandboxTab, drawer };
+  }
   if (parts[0] === 'drill') {
     const mode = VALID_MODES.includes(parts[1]) ? parts[1] : settings.mode;
     const drawer = parts[2] === 'settings';
-    return { view: 'drill', mode, drawer };
+    return { view: 'drill', mode, sandboxTab: sandbox.getTab(), drawer };
   }
-  return { view: 'menu', mode: settings.mode, drawer: false };
+  return { view: 'menu', mode: settings.mode, sandboxTab: sandbox.getTab(), drawer: false };
 }
 
-function buildHash(view, mode, drawer) {
+function buildHash(view, mode, drawer, sandboxTab = sandbox.getTab()) {
   let base = '#menu';
   if (view === 'drill') {
     base = `#drill/${VALID_MODES.includes(mode) ? mode : 'identify'}`;
   } else if (view === 'heatmap') {
     base = '#progress';
+  } else if (view === 'sandbox') {
+    base = `#sandbox/${sandboxTab === 'scale' ? 'scale' : 'chord'}`;
   }
   return drawer ? `${base}/settings` : base;
 }
@@ -312,6 +340,7 @@ function applyRoute(route) {
   el.menuView.classList.toggle('hidden', route.view !== 'menu');
   el.drillView.classList.toggle('hidden', route.view !== 'drill');
   el.heatmapView.classList.toggle('hidden', route.view !== 'heatmap');
+  el.sandboxView.classList.toggle('hidden', route.view !== 'sandbox');
 
   el.backToMenuBtn.classList.toggle('hidden', route.view === 'menu');
   el.topbarBrand.classList.toggle('hidden', route.view !== 'menu');
@@ -353,11 +382,18 @@ function applyRoute(route) {
         fitSvgToBox(el.heatmapSvg, el.heatmapFit, viewBoxes.heat);
       }
     });
+  } else if (route.view === 'sandbox') {
+    clearAutoAdvance();
+    synth.stopPending();
+    activeDrillMode = null;
+    if (settings.wakeLockEnabled) wakeLock.setEnabled(true);
+    sandbox.setTab(route.sandboxTab || sandbox.getTab(), { syncHash: false });
+    requestAnimationFrame(() => sandbox.fitSvg());
   }
 }
 
-function navigateTo(view, mode = settings.mode, drawer = false) {
-  const targetHash = buildHash(view, mode, drawer);
+function navigateTo(view, mode = settings.mode, drawer = false, sandboxTab = sandbox.getTab()) {
+  const targetHash = buildHash(view, mode, drawer, sandboxTab);
   if (window.location.hash !== targetHash) {
     window.location.hash = targetHash;
   }
@@ -375,6 +411,11 @@ function startMode(mode) {
 
 function showHeatmap() {
   navigateTo('heatmap', settings.mode, false);
+}
+
+function showSandbox() {
+  synth.ensureContext();
+  navigateTo('sandbox', settings.mode, false, sandbox.getTab());
 }
 
 function openDrawer() {
@@ -580,7 +621,7 @@ function renderConfusionPanel() {
 function exportBackupJson() {
   const payload = {
     app: 'SingingBlade',
-    version: '3.5.1',
+    version: '4.0',
     exportedAt: new Date().toISOString(),
     settings,
     analytics,
@@ -629,6 +670,8 @@ function handleRestoreFile(e) {
         el.heatmapInspect.textContent = 'Backup restored successfully!';
       } else if (currentView === 'drill') {
         pickNextQuestion();
+      } else if (currentView === 'sandbox') {
+        sandbox.render();
       }
     } catch {
       alert('Could not restore backup — please choose a valid SingingBlade JSON file.');
@@ -1569,6 +1612,8 @@ function handleOrientationOrResize() {
 
     if (currentView === 'heatmap') {
       renderProgressView();
+    } else if (currentView === 'sandbox') {
+      sandbox.render();
     } else if (currentView === 'drill') {
       const { minFret, maxFret } = getActiveFretRange();
       const questionFrets = [];
@@ -1596,6 +1641,7 @@ function handleOrientationOrResize() {
     if (currentView === 'heatmap' && progressFilter !== 'confusions') {
       fitSvgToBox(el.heatmapSvg, el.heatmapFit, viewBoxes.heat);
     }
+    if (currentView === 'sandbox') sandbox.fitSvg();
   });
 }
 
@@ -1812,6 +1858,7 @@ function applySettingsChange() {
 
   if (currentView === 'drill') pickNextQuestion();
   else if (currentView === 'heatmap') renderProgressView();
+  else if (currentView === 'sandbox') sandbox.render();
 }
 
 // =========================================================
@@ -1831,6 +1878,7 @@ function initEvents() {
   el.startIntervalFindBtn.addEventListener('click', () => startMode('intervalFind'));
   el.startIntervalProBtn.addEventListener('click', () => startMode('intervalPro'));
   el.startTriadBtn.addEventListener('click', () => startMode('triadTrainer'));
+  el.openSandboxBtn.addEventListener('click', showSandbox);
   el.openHeatmapBtn.addEventListener('click', showHeatmap);
   el.menuSettingsBtn.addEventListener('click', openDrawer);
   el.backToMenuBtn.addEventListener('click', showMenu);
@@ -1982,7 +2030,7 @@ function initEvents() {
   el.settingWakeLock.addEventListener('change', (e) => {
     settings.wakeLockEnabled = e.target.checked;
     saveSettings(settings);
-    if (currentView === 'drill') wakeLock.setEnabled(settings.wakeLockEnabled);
+    if (currentView === 'drill' || currentView === 'sandbox') wakeLock.setEnabled(settings.wakeLockEnabled);
   });
 
   el.settingSpecifyString.addEventListener('change', (e) => {
@@ -1995,6 +2043,7 @@ function initEvents() {
     saveSettings(settings);
     if (currentView === 'drill') renderDrillFretboard();
     else if (currentView === 'heatmap') renderProgressView();
+    else if (currentView === 'sandbox') sandbox.render();
   });
 
   el.settingSound.addEventListener('change', (e) => {
@@ -2036,6 +2085,7 @@ function initEvents() {
         if (currentView === 'heatmap' && progressFilter !== 'confusions') {
           fitSvgToBox(el.heatmapSvg, el.heatmapFit, viewBoxes.heat);
         }
+        if (currentView === 'sandbox') sandbox.fitSvg();
       });
     }
   });
@@ -2058,12 +2108,24 @@ function initEvents() {
       }
     });
     roHeat.observe(el.heatmapFit);
+
+    const roSandbox = new ResizeObserver(() => {
+      if (currentView === 'sandbox') sandbox.fitSvg();
+    });
+    roSandbox.observe(el.sandboxFit);
   }
 
   // Desktop keyboard shortcuts
   window.addEventListener('keydown', (e) => {
     if (drawerOpen) {
       if (e.key === 'Escape') closeDrawer();
+      return;
+    }
+    if (currentView === 'sandbox') {
+      if (e.key === 'r' || e.key === 'R') {
+        if (sandbox.getTab() === 'chord') sandbox.playActiveChord(52);
+        else sandbox.playActiveScale();
+      }
       return;
     }
     if (currentView !== 'drill') return;

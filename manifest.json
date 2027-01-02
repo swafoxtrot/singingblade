@@ -1,7 +1,7 @@
 {
   "name": "SingingBlade",
   "short_name": "SingingBlade",
-  "description": "Personal interactive guitar fretboard trainer for notes, intervals, triads, and weak-spot analytics.",
+  "description": "Personal interactive guitar fretboard trainer with drills, weak-spot analytics, and Sandbox Mode (Chord Analyzer & Scale Explorer).",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

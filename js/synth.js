@@ -139,4 +139,15 @@ export class GuitarSynth {
       );
     });
   }
+
+  playScale(midis, stepMs = 195) {
+    this.stopPending();
+    midis.forEach((m, idx) => {
+      this.pendingTimers.push(
+        setTimeout(() => {
+          this.playMidi(m, 0.52);
+        }, idx * stepMs)
+      );
+    });
+  }
 }
