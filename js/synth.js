@@ -109,9 +109,6 @@ export class GuitarSynth {
     src.start(now);
   }
 
-  /**
-   * Plays an interval melodically, and optionally follows with a harmonic dyad.
-   */
   playInterval(rootMidi, targetMidi, delayMs = 340, includeHarmonic = false) {
     this.stopPending();
     this.playMidi(rootMidi, 0.55);

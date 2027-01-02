@@ -1,6 +1,7 @@
 // =========================================================
-// SINGINGBLADE v3.5 — MAIN APPLICATION CONTROLLER
-// History-safe SPA routing (fixes back-button blank screen),
+// SINGINGBLADE v3.5.1 — MAIN APPLICATION CONTROLLER
+// Pure Hash Routing (zero history.back/go calls — fixes
+// Firefox Android back button & blank screen permanently),
 // 6 Drill Modes, Mode-Filtered Heatmap & Confusion Matrix
 // =========================================================
 import {
@@ -28,6 +29,7 @@ import {
 import { GuitarSynth } from './synth.js';
 import {
   DEFAULT_SETTINGS,
+  VALID_MODES,
   createEmptyAnalytics,
   getFretStat,
   getFretWeaknessWeight,
@@ -49,7 +51,6 @@ import { drawFretboardSvg, fitSvgToBox } from './fretboard.js';
 
 // =========================================================
 // VIEWPORT HEIGHT GUARD & ORIENTATION DETECTION
-// Never collapses to 0px on Firefox back/bfcache transitions
 // =========================================================
 function syncViewportHeight() {
   const vvH = window.visualViewport ? window.visualViewport.height : 0;
@@ -108,8 +109,8 @@ let settings = loadSettings();
 let analytics = loadAnalytics();
 
 let currentView = 'menu'; // 'menu' | 'drill' | 'heatmap'
+let activeDrillMode = null;
 let drawerOpen = false;
-let historyDepth = 0;     // Tracks pushState entries created by SingingBlade
 let progressFilter = 'all'; // 'all' | 'notes' | 'intervals' | 'triads' | 'confusions'
 let lastWasVertical = isVerticalLayout();
 let stats = { correct: 0, total: 0, streak: 0 };
@@ -241,39 +242,48 @@ const wakeLock = new WakeLockManager((isActive) => {
 });
 
 // =========================================================
-// HISTORY-AWARE NAVIGATION ROUTER (FIXES BLANK BACK SCREEN)
+// PURE HASH-BASED NAVIGATION ROUTER
+// Uses real URL hashes (#menu, #drill/<mode>, #progress,
+// .../settings) and ZERO history.back()/history.go() calls.
 // =========================================================
-function applyViewVisibility(view) {
-  currentView = view;
-  syncViewportHeight();
-
-  el.menuView.classList.toggle('hidden', view !== 'menu');
-  el.drillView.classList.toggle('hidden', view !== 'drill');
-  el.heatmapView.classList.toggle('hidden', view !== 'heatmap');
-
-  el.backToMenuBtn.classList.toggle('hidden', view === 'menu');
-  el.topbarBrand.classList.toggle('hidden', view !== 'menu');
-  el.topbarStats.classList.toggle('hidden', view !== 'drill');
-
-  if (view === 'menu') {
-    el.topbarTitle.textContent = 'SingingBlade';
-    updateMenuBadges();
+function parseHash(rawHash = window.location.hash) {
+  const clean = String(rawHash || '').replace(/^#\/?/, '').trim();
+  if (!clean || clean === 'menu') {
+    return { view: 'menu', mode: settings.mode, drawer: false };
   }
+  if (clean === 'menu/settings') {
+    return { view: 'menu', mode: settings.mode, drawer: true };
+  }
+  if (clean === 'progress') {
+    return { view: 'heatmap', mode: settings.mode, drawer: false };
+  }
+  if (clean === 'progress/settings') {
+    return { view: 'heatmap', mode: settings.mode, drawer: true };
+  }
+  const parts = clean.split('/');
+  if (parts[0] === 'drill') {
+    const mode = VALID_MODES.includes(parts[1]) ? parts[1] : settings.mode;
+    const drawer = parts[2] === 'settings';
+    return { view: 'drill', mode, drawer };
+  }
+  return { view: 'menu', mode: settings.mode, drawer: false };
+}
+
+function buildHash(view, mode, drawer) {
+  let base = '#menu';
+  if (view === 'drill') {
+    base = `#drill/${VALID_MODES.includes(mode) ? mode : 'identify'}`;
+  } else if (view === 'heatmap') {
+    base = '#progress';
+  }
+  return drawer ? `${base}/settings` : base;
 }
 
 function setDrawerVisible(open) {
-  drawerOpen = open;
-  el.settingsBackdrop.classList.toggle('hidden', !open);
-  el.settingsDrawer.classList.toggle('hidden', !open);
-}
-
-function pushAppHistory(stateObj) {
-  try {
-    history.pushState({ ...stateObj, sbManaged: true }, '');
-    historyDepth += 1;
-  } catch {
-    // Ignore history API errors in restricted contexts
-  }
+  drawerOpen = Boolean(open);
+  if (drawerOpen) populateSettingsUI();
+  el.settingsBackdrop.classList.toggle('hidden', !drawerOpen);
+  el.settingsDrawer.classList.toggle('hidden', !drawerOpen);
 }
 
 function updateMenuBadges() {
@@ -293,106 +303,92 @@ function updateMenuBadges() {
   el.menuDailyBadge.classList.toggle('goal-met', repsToday >= goal);
 }
 
-function showMenu({ fromHistory = false } = {}) {
-  clearAutoAdvance();
-  synth.stopPending();
-  setDrawerVisible(false);
-  wakeLock.setEnabled(false);
-  applyViewVisibility('menu');
+function applyRoute(route) {
+  const prevView = currentView;
+  currentView = route.view;
+  syncViewportHeight();
 
-  if (!fromHistory && historyDepth > 0) {
-    // Cleanly step back to the root menu entry so system Back stays consistent
-    const stepsBack = historyDepth;
-    historyDepth = 0;
-    try {
-      history.go(-stepsBack);
-    } catch {
-      // Fallback already handled since menu is visible
+  // Toggle primary views
+  el.menuView.classList.toggle('hidden', route.view !== 'menu');
+  el.drillView.classList.toggle('hidden', route.view !== 'drill');
+  el.heatmapView.classList.toggle('hidden', route.view !== 'heatmap');
+
+  el.backToMenuBtn.classList.toggle('hidden', route.view === 'menu');
+  el.topbarBrand.classList.toggle('hidden', route.view !== 'menu');
+  el.topbarStats.classList.toggle('hidden', route.view !== 'drill');
+
+  // Toggle Settings drawer
+  setDrawerVisible(route.drawer);
+
+  if (route.view === 'menu') {
+    clearAutoAdvance();
+    synth.stopPending();
+    wakeLock.setEnabled(false);
+    activeDrillMode = null;
+    el.topbarTitle.textContent = 'SingingBlade';
+    updateMenuBadges();
+  } else if (route.view === 'drill') {
+    const modeChanged = prevView !== 'drill' || activeDrillMode !== route.mode || !currentQuestion;
+    if (settings.mode !== route.mode) {
+      settings.mode = route.mode;
+      saveSettings(settings);
     }
+    if (settings.wakeLockEnabled) wakeLock.setEnabled(true);
+
+    if (modeChanged) {
+      activeDrillMode = route.mode;
+      pickNextQuestion();
+    } else {
+      renderDrillFretboard();
+    }
+    requestAnimationFrame(() => fitSvgToBox(el.fretboardSvg, el.fretboardFit, viewBoxes.drill));
+  } else if (route.view === 'heatmap') {
+    clearAutoAdvance();
+    synth.stopPending();
+    wakeLock.setEnabled(false);
+    activeDrillMode = null;
+    renderProgressView();
+    requestAnimationFrame(() => {
+      if (progressFilter !== 'confusions') {
+        fitSvgToBox(el.heatmapSvg, el.heatmapFit, viewBoxes.heat);
+      }
+    });
   }
 }
 
-function startMode(mode, { fromHistory = false } = {}) {
+function navigateTo(view, mode = settings.mode, drawer = false) {
+  const targetHash = buildHash(view, mode, drawer);
+  if (window.location.hash !== targetHash) {
+    window.location.hash = targetHash;
+  }
+  applyRoute(parseHash(targetHash));
+}
+
+function showMenu() {
+  navigateTo('menu', settings.mode, false);
+}
+
+function startMode(mode) {
   synth.ensureContext();
-  settings.mode = mode;
-  saveSettings(settings);
-  setDrawerVisible(false);
-
-  if (!fromHistory) {
-    pushAppHistory({ sbView: 'drill', mode, drawer: false });
-  }
-
-  applyViewVisibility('drill');
-  if (settings.wakeLockEnabled) wakeLock.setEnabled(true);
-  pickNextQuestion();
-  requestAnimationFrame(() => fitSvgToBox(el.fretboardSvg, el.fretboardFit, viewBoxes.drill));
+  navigateTo('drill', mode, false);
 }
 
-function showHeatmap({ fromHistory = false } = {}) {
-  clearAutoAdvance();
-  synth.stopPending();
-  setDrawerVisible(false);
-  wakeLock.setEnabled(false);
-
-  if (!fromHistory) {
-    pushAppHistory({ sbView: 'heatmap', drawer: false });
-  }
-
-  applyViewVisibility('heatmap');
-  renderProgressView();
-  requestAnimationFrame(() => fitSvgToBox(el.heatmapSvg, el.heatmapFit, viewBoxes.heat));
+function showHeatmap() {
+  navigateTo('heatmap', settings.mode, false);
 }
 
 function openDrawer() {
   if (drawerOpen) return;
-  populateSettingsUI();
-  setDrawerVisible(true);
-  pushAppHistory({ sbView: currentView, mode: settings.mode, drawer: true });
+  navigateTo(currentView, settings.mode, true);
 }
 
-function closeDrawer({ fromHistory = false } = {}) {
+function closeDrawer() {
   if (!drawerOpen) return;
-  setDrawerVisible(false);
-
-  if (!fromHistory && historyDepth > 0 && history.state?.drawer) {
-    historyDepth = Math.max(0, historyDepth - 1);
-    try {
-      history.back();
-    } catch {
-      // Drawer is already hidden
-    }
-  }
+  navigateTo(currentView, settings.mode, false);
 }
 
-function handlePopState(event) {
-  historyDepth = Math.max(0, historyDepth - 1);
-  const st = event.state;
-
-  // Always close drawer first if target state isn't drawer-open
-  if (drawerOpen && !st?.drawer) {
-    setDrawerVisible(false);
-  }
-
-  if (!st || !st.sbView || st.sbView === 'menu') {
-    showMenu({ fromHistory: true });
-    return;
-  }
-
-  if (st.sbView === 'drill') {
-    if (currentView !== 'drill' || settings.mode !== st.mode) {
-      startMode(st.mode || settings.mode, { fromHistory: true });
-    } else {
-      applyViewVisibility('drill');
-      requestAnimationFrame(() => fitSvgToBox(el.fretboardSvg, el.fretboardFit, viewBoxes.drill));
-    }
-  } else if (st.sbView === 'heatmap') {
-    showHeatmap({ fromHistory: true });
-  }
-
-  if (st.drawer && !drawerOpen) {
-    populateSettingsUI();
-    setDrawerVisible(true);
-  }
+function syncFromCurrentHash() {
+  applyRoute(parseHash(window.location.hash));
 }
 
 // =========================================================
@@ -584,7 +580,7 @@ function renderConfusionPanel() {
 function exportBackupJson() {
   const payload = {
     app: 'SingingBlade',
-    version: '3.5',
+    version: '3.5.1',
     exportedAt: new Date().toISOString(),
     settings,
     analytics,
@@ -1835,9 +1831,9 @@ function initEvents() {
   el.startIntervalFindBtn.addEventListener('click', () => startMode('intervalFind'));
   el.startIntervalProBtn.addEventListener('click', () => startMode('intervalPro'));
   el.startTriadBtn.addEventListener('click', () => startMode('triadTrainer'));
-  el.openHeatmapBtn.addEventListener('click', () => showHeatmap());
+  el.openHeatmapBtn.addEventListener('click', showHeatmap);
   el.menuSettingsBtn.addEventListener('click', openDrawer);
-  el.backToMenuBtn.addEventListener('click', () => showMenu());
+  el.backToMenuBtn.addEventListener('click', showMenu);
 
   // Topbar controls
   el.wakeLockIndicator.addEventListener('click', () => {
@@ -1864,9 +1860,7 @@ function initEvents() {
       synth.playMidi(currentQuestion.midi);
     } else if (currentQuestion.type === 'find') {
       synth.playMidi(currentQuestion.sampleMidi);
-    } else if (currentQuestion.type === 'intervalIdentify') {
-      synth.playInterval(currentQuestion.root.midi, currentQuestion.target.midi, 320, true);
-    } else if (currentQuestion.type === 'intervalPro') {
+    } else if (currentQuestion.type === 'intervalIdentify' || currentQuestion.type === 'intervalPro') {
       synth.playInterval(currentQuestion.root.midi, currentQuestion.target.midi, 320, true);
     } else if (currentQuestion.type === 'intervalFind') {
       if (isLocked) synth.playInterval(currentQuestion.root.midi, currentQuestion.expectedMidi, 240, true);
@@ -1920,9 +1914,9 @@ function initEvents() {
 
   // Settings drawer
   el.openSettingsBtn.addEventListener('click', openDrawer);
-  el.closeSettingsBtn.addEventListener('click', () => closeDrawer());
-  el.doneSettingsBtn.addEventListener('click', () => closeDrawer());
-  el.settingsBackdrop.addEventListener('click', () => closeDrawer());
+  el.closeSettingsBtn.addEventListener('click', closeDrawer);
+  el.doneSettingsBtn.addEventListener('click', closeDrawer);
+  el.settingsBackdrop.addEventListener('click', closeDrawer);
 
   el.settingTuning.addEventListener('change', (e) => {
     const newTuningKey = e.target.value;
@@ -2025,17 +2019,18 @@ function initEvents() {
     applySettingsChange();
   });
 
-  // History, BFCache, Viewport & ResizeObserver reactivity
-  window.addEventListener('popstate', handlePopState);
+  // Hash routing + BFCache + Viewport + ResizeObserver reactivity
+  window.addEventListener('hashchange', syncFromCurrentHash);
+  window.addEventListener('popstate', syncFromCurrentHash);
   window.addEventListener('pageshow', () => {
     syncViewportHeight();
-    applyViewVisibility(currentView);
+    syncFromCurrentHash();
     handleOrientationOrResize();
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       syncViewportHeight();
-      applyViewVisibility(currentView);
+      syncFromCurrentHash();
       requestAnimationFrame(() => {
         if (currentView === 'drill') fitSvgToBox(el.fretboardSvg, el.fretboardFit, viewBoxes.drill);
         if (currentView === 'heatmap' && progressFilter !== 'confusions') {
@@ -2094,12 +2089,14 @@ if ('serviceWorker' in navigator) {
 }
 
 syncViewportHeight();
-try {
-  history.replaceState({ sbView: 'menu', drawer: false, sbManaged: true }, '');
-} catch {
-  // Ignore history replaceState errors
+if (!window.location.hash) {
+  try {
+    history.replaceState(null, '', '#menu');
+  } catch {
+    // Fallback if replaceState is unavailable
+  }
 }
 populateSettingsUI();
 updateStatsUI();
 initEvents();
-applyViewVisibility('menu');
+syncFromCurrentHash();

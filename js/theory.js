@@ -10,14 +10,13 @@ export const NATURAL_PITCH_CLASSES = new Set([0, 2, 4, 5, 7, 9, 11]);
 const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 const LETTER_PCS = [0, 2, 4, 5, 7, 9, 11];
 
-// Semitones (1..12) -> Diatonic letter steps
 const INTERVAL_LETTER_STEPS = {
   1: 1,  // m2
   2: 1,  // M2
   3: 2,  // m3
   4: 2,  // M3
   5: 3,  // P4
-  6: 3,  // TT (also evaluated as 4 for d5)
+  6: 3,  // TT
   7: 4,  // P5
   8: 5,  // m6
   9: 5,  // M6
@@ -113,9 +112,6 @@ export function formatMidiNote(midi, accidentalMode = 'both') {
   return `${formatPitchClass(midiToPitchClass(midi), accidentalMode)}${midiToOctave(midi)}`;
 }
 
-// =========================================================
-// TRUE DIATONIC ENHARMONIC SPELLING
-// =========================================================
 function signedPcDiff(targetPc, naturalPc) {
   let d = ((targetPc - naturalPc) % 12 + 12) % 12;
   if (d > 6) d -= 12;
@@ -158,7 +154,6 @@ function spellFromLetter(letterIdx, targetPc, fallbackMode = 'both') {
     (Math.abs(diff) > 1 ? 10 : Math.abs(diff) * 0.4) +
     (isAwkwardWhiteAcc ? 3.5 : 0);
 
-  // Never display double accidentals in drills; clean fallback if unavoidable
   const displayName = Math.abs(diff) > 1
     ? formatPitchClass(targetPc, fallbackMode === 'natural' ? 'sharps' : fallbackMode)
     : rawName;
@@ -166,10 +161,6 @@ function spellFromLetter(letterIdx, targetPc, fallbackMode = 'both') {
   return { name: displayName, rawName, diff, penalty };
 }
 
-/**
- * Returns musically accurate { rootName, targetName } for any root MIDI and signed interval.
- * Example: D (62) + M3 (+4) => { rootName: 'D', targetName: 'F#' }
- */
 export function spellIntervalNotes(rootMidi, signedSemitones, accidentalMode = 'both') {
   const rootPc = midiToPitchClass(rootMidi);
   const targetPc = midiToPitchClass(rootMidi + signedSemitones);
@@ -197,10 +188,6 @@ export function spellIntervalNotes(rootMidi, signedSemitones, accidentalMode = '
   };
 }
 
-/**
- * Returns musically spelled triad notes [root, 3rd, 5th].
- * Example: (2, 'major') => ['D', 'F#', 'A']; (5, 'minor') => ['F', 'Ab', 'C']
- */
 export function spellTriadNotes(rootPc, qualityKey, accidentalMode = 'both') {
   const q = getTriadQuality(qualityKey);
   const tonePcs = q.intervals.map((s) => midiToPitchClass(rootPc + s));
