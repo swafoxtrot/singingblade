@@ -155,6 +155,8 @@ export function drawFretboardSvg(svg, options) {
   const {
     idPrefix,
     tuningKey,
+    tuningMidis = null,
+    capoFret = 0,
     accidentalMode,
     activeStrings,
     leftHanded,
@@ -172,8 +174,9 @@ export function drawFretboardSvg(svg, options) {
   } = options;
 
   svg.innerHTML = '';
-  const tuning = TUNINGS[tuningKey] || TUNINGS.standard;
-  const totalStrings = tuning.midis.length;
+  const baseMidis = Array.isArray(tuningMidis) && tuningMidis.length > 0 ? tuningMidis : (TUNINGS[tuningKey] || TUNINGS.standard).midis;
+  const effectiveMidis = capoFret > 0 ? baseMidis.map((m) => m + capoFret) : baseMidis;
+  const totalStrings = baseMidis.length;
   const frets = [];
   for (let f = minFret; f <= maxFret; f++) frets.push(f);
 
@@ -298,6 +301,21 @@ export function drawFretboardSvg(svg, options) {
           })
         );
       }
+      if (capoFret > 0 && fret === capoFret) {
+        const { y } = fretRow(fret);
+        svg.append(
+          svgEl('rect', {
+            x: boardLeft - 4,
+            y: y - 4,
+            width: neckW + 8,
+            height: 8,
+            rx: 4,
+            fill: '#EAAA67',
+            stroke: '#0c1322',
+            'stroke-width': 1.5,
+          })
+        );
+      }
     }
 
     for (let s = 0; s < totalStrings; s++) {
@@ -305,7 +323,7 @@ export function drawFretboardSvg(svg, options) {
       const isMuted = mutedSet.has(s);
       const isActive = activeSet.has(s) && !isMuted;
       const thickness = 1.5 + ((totalStrings - 1 - s) / Math.max(1, totalStrings - 1)) * 2.4;
-      const info = getStringInfo(tuning.midis, s, accidentalMode);
+      const info = getStringInfo(effectiveMidis, s, accidentalMode);
 
       svg.append(
         svgEl('line', {
@@ -368,7 +386,7 @@ export function drawFretboardSvg(svg, options) {
             'font-weight': isAccentFret ? '800' : '600',
             filter: `url(#${filterId})`,
           },
-          fret === 0 ? 'Open' : String(fret)
+          fret === 0 ? 'Open' : (capoFret > 0 && fret === capoFret ? `C${fret}` : String(fret))
         )
       );
     }
@@ -377,6 +395,7 @@ export function drawFretboardSvg(svg, options) {
       for (let s = 0; s < totalStrings; s++) {
         const cellX = boardLeft + stringCol(s) * STRING_GAP;
         for (const fret of frets) {
+          if (capoFret > 0 && fret < capoFret) continue;
           const { y } = fretRow(fret);
           const hit = svgEl('rect', {
             x: cellX,
@@ -534,6 +553,21 @@ export function drawFretboardSvg(svg, options) {
           })
         );
       }
+      if (capoFret > 0 && fret === capoFret) {
+        const capoX = leftHanded ? right - 4 : x - 4;
+        svg.append(
+          svgEl('rect', {
+            x: capoX,
+            y: boardTop - 3,
+            width: 8,
+            height: boardH + 6,
+            rx: 4,
+            fill: '#EAAA67',
+            stroke: '#0c1322',
+            'stroke-width': 1.5,
+          })
+        );
+      }
     }
 
     if (!hasOpen) {
@@ -557,7 +591,7 @@ export function drawFretboardSvg(svg, options) {
       const isMuted = mutedSet.has(s);
       const isActive = activeSet.has(s) && !isMuted;
       const thickness = 1.3 + ((totalStrings - 1 - s) / Math.max(1, totalStrings - 1)) * 2.1;
-      const info = getStringInfo(tuning.midis, s, accidentalMode);
+      const info = getStringInfo(effectiveMidis, s, accidentalMode);
 
       svg.append(
         svgEl('line', {
@@ -621,7 +655,7 @@ export function drawFretboardSvg(svg, options) {
             'font-weight': isMarkerFret ? '800' : '600',
             filter: `url(#${filterId})`,
           },
-          fret === 0 ? 'Open' : String(fret)
+          fret === 0 ? 'Open' : (capoFret > 0 && fret === capoFret ? `C${fret}` : String(fret))
         )
       );
     }

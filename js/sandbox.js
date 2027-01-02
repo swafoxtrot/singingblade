@@ -5,6 +5,7 @@
 // =========================================================
 import {
   TUNINGS,
+  resolveTuning,
   formatMidiNote,
   formatPitchClass,
   getStringInfo,
@@ -120,7 +121,7 @@ export class SandboxController {
 
   ensureFretArrayMatchesTuning() {
     const settings = this.getSettings();
-    const totalStrings = (TUNINGS[settings.tuning] || TUNINGS.standard).midis.length;
+    const totalStrings = resolveTuning(settings).midis.length;
     if (this.state.chordFrets.length !== totalStrings) {
       const next = Array.from({ length: totalStrings }, (_, i) =>
         i < this.state.chordFrets.length ? this.state.chordFrets[i] : null
@@ -189,7 +190,7 @@ export class SandboxController {
       const preset = SANDBOX_CHORD_PRESETS.find((p) => p.id === id);
       if (preset) {
         const settings = this.getSettings();
-        const totalStrings = (TUNINGS[settings.tuning] || TUNINGS.standard).midis.length;
+        const totalStrings = resolveTuning(settings).midis.length;
         this.state.chordFrets = Array.from({ length: totalStrings }, (_, i) =>
           i < preset.frets.length ? preset.frets[i] : null
         );
@@ -205,7 +206,7 @@ export class SandboxController {
       this.pulseHaptic(10);
       this.synth.stopPending();
       const settings = this.getSettings();
-      const totalStrings = (TUNINGS[settings.tuning] || TUNINGS.standard).midis.length;
+      const totalStrings = resolveTuning(settings).midis.length;
       this.state.chordFrets = Array.from({ length: totalStrings }, () => null);
       this.state.selectedInterpIdx = 0;
       this.saveState();
@@ -252,7 +253,7 @@ export class SandboxController {
   getActiveChordNotes() {
     this.ensureFretArrayMatchesTuning();
     const settings = this.getSettings();
-    const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+    const tuning = resolveTuning(settings);
     const notes = [];
     this.state.chordFrets.forEach((fret, stringIndex) => {
       if (fret !== null && fret !== undefined && Number.isInteger(fret)) {
@@ -275,7 +276,7 @@ export class SandboxController {
 
   playActiveScale() {
     const settings = this.getSettings();
-    const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+    const tuning = resolveTuning(settings);
     const range = this.getActiveFretRange();
     const boxes = getScaleBoxes(this.state.scaleRootPc, tuning.midis, range.minFret, range.maxFret);
     const activeBox = boxes.find((b) => b.id === this.state.scaleBoxId) || boxes[0];
@@ -314,7 +315,7 @@ export class SandboxController {
     this.ensureFretArrayMatchesTuning();
     this.pulseHaptic(10);
     const settings = this.getSettings();
-    const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+    const tuning = resolveTuning(settings);
 
     if (this.state.chordFrets[stringIndex] === fret) {
       this.state.chordFrets[stringIndex] = null;
@@ -334,7 +335,7 @@ export class SandboxController {
     this.ensureFretArrayMatchesTuning();
     this.pulseHaptic(8);
     const settings = this.getSettings();
-    const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+    const tuning = resolveTuning(settings);
     const range = this.getActiveFretRange();
 
     if (this.state.chordFrets[stringIndex] !== null) {
@@ -351,7 +352,7 @@ export class SandboxController {
   handleScaleFretClick(stringIndex, fret) {
     this.pulseHaptic(10);
     const settings = this.getSettings();
-    const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+    const tuning = resolveTuning(settings);
     const midi = tuning.midis[stringIndex] + fret;
 
     if (settings.soundEnabled) {
@@ -400,7 +401,7 @@ export class SandboxController {
   renderChordAnalyzer() {
     this.ensureFretArrayMatchesTuning();
     const settings = this.getSettings();
-    const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+    const tuning = resolveTuning(settings);
     const range = this.getActiveFretRange();
     const notes = this.getActiveChordNotes();
 
@@ -501,6 +502,8 @@ export class SandboxController {
     drawFretboardSvg(this.el.svg, {
       idPrefix: 'sandbox',
       tuningKey: settings.tuning,
+      tuningMidis: tuning.midis,
+      capoFret: tuning.capoFret,
       accidentalMode: settings.accidentalMode,
       activeStrings: Array.from({ length: tuning.midis.length }, (_, i) => i),
       leftHanded: settings.leftHanded,
@@ -517,7 +520,7 @@ export class SandboxController {
 
   renderScaleExplorer() {
     const settings = this.getSettings();
-    const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+    const tuning = resolveTuning(settings);
     const range = this.getActiveFretRange();
     const analysis = getScaleAnalysis(this.state.scaleRootPc, this.state.scaleKey, settings.accidentalMode);
 
@@ -593,6 +596,8 @@ export class SandboxController {
     drawFretboardSvg(this.el.svg, {
       idPrefix: 'sandbox',
       tuningKey: settings.tuning,
+      tuningMidis: tuning.midis,
+      capoFret: tuning.capoFret,
       accidentalMode: settings.accidentalMode,
       activeStrings: Array.from({ length: tuning.midis.length }, (_, i) => i),
       leftHanded: settings.leftHanded,

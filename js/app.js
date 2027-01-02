@@ -1,6 +1,8 @@
 // =========================================================
-// SINGINGBLADE v4.1 — MAIN APPLICATION COORDINATOR
-// Pure Hash Router + Modular Drill Engines + Analytics
+// SINGINGBLADE v4.2 — MAIN APPLICATION COORDINATOR
+// Pure Hash Router + Categorized Submenus + Practice Tools
+// (Metronome, Root Drone, Virtual Capo, 60s Blitz) +
+// Custom Tunings + Standard/Jazz Chord Progressions
 // =========================================================
 import {
   INTERVALS,
@@ -8,7 +10,10 @@ import {
   TRIAD_INVERSIONS,
   TRIAD_QUALITIES,
   TUNINGS,
+  formatMidiNote,
+  getEffectiveFretBounds,
   getStringInfo,
+  resolveTuning,
 } from './theory.js';
 import { GuitarSynth } from './synth.js';
 import { WakeLockManager } from './wakelock.js';
@@ -17,12 +22,14 @@ import {
   VALID_MODES,
   createEmptyStats,
   exportBackupJson,
+  getBlitzBest,
   getCellMetrics,
   getDailyProgress,
   getTopIntervalConfusions,
   loadSettings,
   loadStats,
   parseBackupJson,
+  recordBlitzResult,
   recordDailyRep,
   recordFretAttempt,
   sanitizeSettings,
@@ -66,6 +73,62 @@ import {
   renderScaleIdKeypad,
   replayScaleIdAudio,
 } from './modes/scales.js';
+import {
+  handleProgressionFretTap,
+  pickProgressionQuestion,
+  renderProgressionControls,
+  replayProgressionAudio,
+  resetProgressionLoop,
+} from './modes/progressions.js';
+
+// =========================================================
+// MENU CATEGORIES & MODE METADATA
+// =========================================================
+const MODE_LABELS = {
+  identify: 'Name That Note',
+  find: 'Note Finder',
+  intervalId: 'Identify Interval',
+  intervalFind: 'Interval Finder',
+  intervalPro: 'Interval Pro',
+  triad: 'Triad Trainer',
+  reverseTriad: 'Reverse Triad ID',
+  seventhShell: '7th Shell Voicings',
+  scaleId: 'Scale / Mode ID',
+  progressions: 'Chord Progressions',
+};
+
+const MENU_CATEGORIES = {
+  notes: {
+    title: '🎵 Notes',
+    items: [
+      { mode: 'identify', title: 'Name That Note', desc: 'A fret lights up — tap the matching note name.' },
+      { mode: 'find', title: 'Note Finder', desc: 'Target note named — tap its fret on the neck.' },
+    ],
+  },
+  intervals: {
+    title: '📏 Intervals',
+    items: [
+      { mode: 'intervalId', title: 'Identify Interval', desc: 'Two dots connected — tap the interval (m2–P8).' },
+      { mode: 'intervalFind', title: 'Interval Finder', desc: 'Root shown — tap any valid target interval fret.' },
+      { mode: 'intervalPro', title: 'Interval Pro', desc: 'Confirm Root + Interval + Direction (Blind & Compound).' },
+    ],
+  },
+  chords: {
+    title: '🔺 Chords & Triads',
+    items: [
+      { mode: 'triad', title: 'Triad Trainer', desc: 'Build inversions, spread grips & voice-leading chains.' },
+      { mode: 'reverseTriad', title: 'Reverse Triad ID', desc: 'Spot the 3-note triad — confirm Root + Quality + Inv.' },
+      { mode: 'seventhShell', title: '7th Shell Voicings', desc: 'Build jazz R–3–7 and R–7–3 shell grips on the neck.' },
+    ],
+  },
+  scales: {
+    title: '🎼 Scales & Progressions',
+    items: [
+      { mode: 'scaleId', title: 'Scale / Mode ID', desc: 'See scale tones & hear the run — name the scale/mode.' },
+      { mode: 'progressions', title: 'Chord Progressions', desc: 'Jazz & standard changes — guide tones (3rd/7th) & triads.' },
+    ],
+  },
+};
 
 // =========================================================
 // STATE
@@ -76,6 +139,7 @@ let stats = loadStats();
 let session = { correct: 0, total: 0, streak: 0 };
 
 let currentView = 'menu';
+let activeMenuCategory = null;
 let activeDrillMode = null;
 let drawerOpen = false;
 let currentQuestion = null;
@@ -84,6 +148,18 @@ let questionFailedOnce = false;
 let isLocked = false;
 let autoAdvanceTimer = null;
 let progressFilter = 'all';
+
+// v4.2 Tools & Blitz State
+let toolsOpen = false;
+let droneMode = 'off'; // 'off' | 'auto' | 0..11
+let blitzActive = false;
+let blitzSecondsLeft = 60;
+let blitzTimerInterval = null;
+let blitzScore = 0;
+let blitzTotal = 0;
+
+// Custom tuning draft state
+let customDraftMidis = [40, 45, 50, 55, 59, 64];
 
 const viewBoxes = {
   drill: { w: 800, h: 200 },
@@ -99,6 +175,8 @@ const el = {
   topbarTitle: document.getElementById('topbarTitle'),
   topbarStats: document.getElementById('topbarStats'),
   wakeLockIndicator: document.getElementById('wakeLockIndicator'),
+  blitzTimerChip: document.getElementById('blitzTimerChip'),
+  blitzTimerText: document.getElementById('blitzTimerText'),
   statScore: document.getElementById('statScore'),
   statStreak: document.getElementById('statStreak'),
   resetStatsBtn: document.getElementById('resetStatsBtn'),
@@ -108,6 +186,13 @@ const el = {
   menuView: document.getElementById('menuView'),
   menuDailyGoalBadge: document.getElementById('menuDailyGoalBadge'),
   menuEnvBadge: document.getElementById('menuEnvBadge'),
+  menuCategoryView: document.getElementById('menuCategoryView'),
+  quickResumeBtn: document.getElementById('quickResumeBtn'),
+  quickResumeMode: document.getElementById('quickResumeMode'),
+  menuSubmenuView: document.getElementById('menuSubmenuView'),
+  submenuBackBtn: document.getElementById('submenuBackBtn'),
+  submenuTitle: document.getElementById('submenuTitle'),
+  submenuCards: document.getElementById('submenuCards'),
   openSandboxBtn: document.getElementById('openSandboxBtn'),
   openHeatmapBtn: document.getElementById('openHeatmapBtn'),
   menuSettingsBtn: document.getElementById('menuSettingsBtn'),
@@ -117,7 +202,17 @@ const el = {
   promptTarget: document.getElementById('promptTarget'),
   feedbackInline: document.getElementById('feedbackInline'),
   replaySoundBtn: document.getElementById('replaySoundBtn'),
+  toggleToolsBtn: document.getElementById('toggleToolsBtn'),
   nextBtn: document.getElementById('nextBtn'),
+  practiceToolsPopover: document.getElementById('practiceToolsPopover'),
+  toolMetroBtn: document.getElementById('toolMetroBtn'),
+  toolBpmDown: document.getElementById('toolBpmDown'),
+  toolBpmLabel: document.getElementById('toolBpmLabel'),
+  toolBpmUp: document.getElementById('toolBpmUp'),
+  toolDroneSelect: document.getElementById('toolDroneSelect'),
+  toolCapoSelect: document.getElementById('toolCapoSelect'),
+  toolBlitzBtn: document.getElementById('toolBlitzBtn'),
+
   fretboardFit: document.getElementById('fretboardFit'),
   fretboardSvg: document.getElementById('fretboardSvg'),
   answerKeypad: document.getElementById('answerKeypad'),
@@ -147,6 +242,14 @@ const el = {
   resetSettingsBtn: document.getElementById('resetSettingsBtn'),
 
   settingTuning: document.getElementById('settingTuning'),
+  toggleCustomTuningBtn: document.getElementById('toggleCustomTuningBtn'),
+  deleteCustomTuningBtn: document.getElementById('deleteCustomTuningBtn'),
+  customTuningEditor: document.getElementById('customTuningEditor'),
+  customTuningName: document.getElementById('customTuningName'),
+  customTuningStrings: document.getElementById('customTuningStrings'),
+  saveCustomTuningBtn: document.getElementById('saveCustomTuningBtn'),
+  settingCapo: document.getElementById('settingCapo'),
+
   rangeModeHint: document.getElementById('rangeModeHint'),
   settingMinFret: document.getElementById('settingMinFret'),
   settingMaxFret: document.getElementById('settingMaxFret'),
@@ -186,17 +289,12 @@ function isPortraitPhone() {
 
 function getActiveFretRange() {
   const vertical = isPortraitPhone();
-  if (vertical) {
-    return {
-      vertical: true,
-      minFret: Math.max(0, Math.min(5, settings.minFret)),
-      maxFret: Math.min(5, Math.max(settings.minFret, settings.maxFret)),
-    };
-  }
+  const bounds = getEffectiveFretBounds(settings, vertical);
   return {
-    vertical: false,
-    minFret: settings.minFret,
-    maxFret: settings.maxFret,
+    vertical,
+    minFret: bounds.minFret,
+    maxFret: bounds.maxFret,
+    capoFret: bounds.capoFret,
   };
 }
 
@@ -236,42 +334,143 @@ const sandbox = new SandboxController({
 });
 
 // =========================================================
+// PRACTICE TOOLS: METRONOME, ROOT DRONE, 60s BLITZ
+// =========================================================
+function updateToolsUI() {
+  el.toolBpmLabel.textContent = String(settings.metronomeBpm);
+  el.toolMetroBtn.textContent = synth.isMetronomeRunning() ? '🥁 Metro: On' : '🥁 Metro: Off';
+  el.toolMetroBtn.classList.toggle('active', synth.isMetronomeRunning());
+  el.toolDroneSelect.value = String(droneMode);
+  el.toolCapoSelect.value = String(settings.capoFret || 0);
+  el.toolBlitzBtn.textContent = blitzActive ? '⏹ Stop Blitz' : '⚡ 60s Blitz';
+  el.toolBlitzBtn.classList.toggle('active', blitzActive);
+  el.blitzTimerChip.classList.toggle('hidden', !blitzActive);
+  el.blitzTimerText.textContent = `${blitzSecondsLeft}s`;
+}
+
+function toggleMetronome() {
+  synth.ensureContext();
+  if (synth.isMetronomeRunning()) {
+    synth.stopMetronome();
+    el.toolMetroBtn.classList.remove('metro-beat-active');
+  } else {
+    synth.startMetronome({
+      bpm: settings.metronomeBpm,
+      beatsPerBar: 4,
+      onBeat: (beat) => {
+        el.toolMetroBtn.classList.toggle('metro-beat-active', beat === 0);
+      },
+    });
+  }
+  updateToolsUI();
+}
+
+function syncDroneForQuestion() {
+  if (droneMode === 'off') {
+    synth.stopDrone();
+    return;
+  }
+  let pc = 0;
+  if (droneMode === 'auto') {
+    if (currentQuestion) {
+      if (Number.isInteger(currentQuestion.rootPc)) pc = currentQuestion.rootPc;
+      else if (currentQuestion.root && Number.isInteger(currentQuestion.root.pitchClass)) pc = currentQuestion.root.pitchClass;
+      else if (Number.isInteger(currentQuestion.pitchClass)) pc = currentQuestion.pitchClass;
+      else if (Number.isInteger(currentQuestion.keyPc)) pc = currentQuestion.keyPc;
+    }
+  } else {
+    pc = Number(droneMode) || 0;
+  }
+  synth.startDrone(pc, 0.16);
+}
+
+function stopBlitzMode(saveResult = false) {
+  if (blitzTimerInterval) {
+    clearInterval(blitzTimerInterval);
+    blitzTimerInterval = null;
+  }
+  const wasActive = blitzActive;
+  blitzActive = false;
+  if (wasActive && saveResult && activeDrillMode) {
+    const isNewBest = recordBlitzResult(stats, activeDrillMode, blitzScore, blitzTotal);
+    saveStats(stats);
+    const acc = blitzTotal > 0 ? Math.round((blitzScore / blitzTotal) * 100) : 0;
+    setFeedback(
+      `⏱ Blitz Complete: ${blitzScore}/${blitzTotal} (${acc}%)${isNewBest ? ' · 🏆 New Best!' : ''}`,
+      'is-correct'
+    );
+  }
+  updateToolsUI();
+}
+
+function startBlitzMode() {
+  stopBlitzMode(false);
+  blitzActive = true;
+  blitzSecondsLeft = 60;
+  blitzScore = 0;
+  blitzTotal = 0;
+  session = { correct: 0, total: 0, streak: 0 };
+  updateStatsUI();
+  updateToolsUI();
+  pickNextQuestion();
+
+  blitzTimerInterval = setInterval(() => {
+    blitzSecondsLeft -= 1;
+    el.blitzTimerText.textContent = `${Math.max(0, blitzSecondsLeft)}s`;
+    if (blitzSecondsLeft <= 0) {
+      stopBlitzMode(true);
+    }
+  }, 1000);
+}
+
+// =========================================================
 // PURE HASH ROUTER (NO history.back / history.go)
 // =========================================================
 function parseHash(rawHash = window.location.hash) {
   const clean = String(rawHash || '').replace(/^#\/?/, '').trim();
   if (!clean || clean === 'menu') {
-    return { view: 'menu', mode: settings.mode, sandboxTab: sandbox.getTab(), drawer: false };
+    return { view: 'menu', menuCategory: null, mode: settings.mode, sandboxTab: sandbox.getTab(), drawer: false };
   }
   if (clean === 'menu/settings') {
-    return { view: 'menu', mode: settings.mode, sandboxTab: sandbox.getTab(), drawer: true };
-  }
-  if (clean === 'progress') {
-    return { view: 'heatmap', mode: settings.mode, sandboxTab: sandbox.getTab(), drawer: false };
-  }
-  if (clean === 'progress/settings') {
-    return { view: 'heatmap', mode: settings.mode, sandboxTab: sandbox.getTab(), drawer: true };
+    return { view: 'menu', menuCategory: null, mode: settings.mode, sandboxTab: sandbox.getTab(), drawer: true };
   }
   const parts = clean.split('/');
+  if (parts[0] === 'menu' && MENU_CATEGORIES[parts[1]]) {
+    return {
+      view: 'menu',
+      menuCategory: parts[1],
+      mode: settings.mode,
+      sandboxTab: sandbox.getTab(),
+      drawer: parts[2] === 'settings',
+    };
+  }
+  if (clean === 'progress') {
+    return { view: 'heatmap', menuCategory: null, mode: settings.mode, sandboxTab: sandbox.getTab(), drawer: false };
+  }
+  if (clean === 'progress/settings') {
+    return { view: 'heatmap', menuCategory: null, mode: settings.mode, sandboxTab: sandbox.getTab(), drawer: true };
+  }
   if (parts[0] === 'sandbox') {
     if (parts[1] === 'settings') {
-      return { view: 'sandbox', mode: settings.mode, sandboxTab: sandbox.getTab(), drawer: true };
+      return { view: 'sandbox', menuCategory: null, mode: settings.mode, sandboxTab: sandbox.getTab(), drawer: true };
     }
     const sandboxTab = parts[1] === 'scale' ? 'scale' : (parts[1] === 'chord' ? 'chord' : sandbox.getTab());
     const drawer = parts[2] === 'settings';
-    return { view: 'sandbox', mode: settings.mode, sandboxTab, drawer };
+    return { view: 'sandbox', menuCategory: null, mode: settings.mode, sandboxTab, drawer };
   }
   if (parts[0] === 'drill') {
     const mode = VALID_MODES.includes(parts[1]) ? parts[1] : settings.mode;
     const drawer = parts[2] === 'settings';
-    return { view: 'drill', mode, sandboxTab: sandbox.getTab(), drawer };
+    return { view: 'drill', menuCategory: null, mode, sandboxTab: sandbox.getTab(), drawer };
   }
-  return { view: 'menu', mode: settings.mode, sandboxTab: sandbox.getTab(), drawer: false };
+  return { view: 'menu', menuCategory: null, mode: settings.mode, sandboxTab: sandbox.getTab(), drawer: false };
 }
 
-function buildHash(view, mode, drawer, sandboxTab = sandbox.getTab()) {
+function buildHash(view, mode, drawer, sandboxTab = sandbox.getTab(), menuCat = activeMenuCategory) {
   let base = '#menu';
-  if (view === 'drill') {
+  if (view === 'menu' && menuCat && MENU_CATEGORIES[menuCat]) {
+    base = `#menu/${menuCat}`;
+  } else if (view === 'drill') {
     base = `#drill/${VALID_MODES.includes(mode) ? mode : 'identify'}`;
   } else if (view === 'heatmap') {
     base = '#progress';
@@ -286,6 +485,40 @@ function setDrawerVisible(visible) {
   el.settingsBackdrop.classList.toggle('hidden', !drawerOpen);
   el.settingsDrawer.classList.toggle('hidden', !drawerOpen);
   if (drawerOpen) populateSettingsUI();
+}
+
+function renderMenuSubmenu(catKey) {
+  activeMenuCategory = catKey && MENU_CATEGORIES[catKey] ? catKey : null;
+  const showSub = Boolean(activeMenuCategory);
+  el.menuCategoryView.classList.toggle('hidden', showSub);
+  el.menuSubmenuView.classList.toggle('hidden', !showSub);
+
+  if (!showSub) {
+    el.quickResumeMode.textContent = MODE_LABELS[settings.lastMode] || 'Name That Note';
+    return;
+  }
+
+  const cat = MENU_CATEGORIES[activeMenuCategory];
+  el.submenuTitle.textContent = cat.title;
+  el.submenuCards.innerHTML = '';
+
+  for (const item of cat.items) {
+    const best = getBlitzBest(stats, item.mode);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'mode-card';
+    btn.dataset.mode = item.mode;
+    btn.innerHTML = `
+      <span class="mode-card-title">${item.title}</span>
+      <span class="mode-card-desc">${item.desc}</span>
+      ${best ? `<span class="mode-card-blitz">⚡ Blitz Best: ${best.score}/${best.total} (${best.accuracy}%)</span>` : ''}
+    `;
+    btn.addEventListener('click', () => {
+      pulseHaptic(8);
+      startMode(item.mode);
+    });
+    el.submenuCards.append(btn);
+  }
 }
 
 function applyRoute(route) {
@@ -305,18 +538,24 @@ function applyRoute(route) {
 
   if (route.view === 'menu') {
     clearAutoAdvance();
+    stopBlitzMode(false);
     synth.stopPending();
+    synth.stopMetronome();
+    synth.stopDrone();
     wakeLock.setEnabled(false);
     activeDrillMode = null;
     el.topbarTitle.textContent = 'SingingBlade';
+    renderMenuSubmenu(route.menuCategory);
     updateMenuBadges();
   } else if (route.view === 'drill') {
     const modeChanged = prevView !== 'drill' || activeDrillMode !== route.mode || !currentQuestion;
-    if (settings.mode !== route.mode) {
+    if (settings.mode !== route.mode || settings.lastMode !== route.mode) {
       settings.mode = route.mode;
+      settings.lastMode = route.mode;
       saveSettings(settings);
     }
     if (settings.wakeLockEnabled) wakeLock.setEnabled(true);
+    updateToolsUI();
 
     if (modeChanged) {
       activeDrillMode = route.mode;
@@ -327,7 +566,10 @@ function applyRoute(route) {
     requestAnimationFrame(() => fitSvgToBox(el.fretboardSvg, el.fretboardFit, viewBoxes.drill));
   } else if (route.view === 'heatmap') {
     clearAutoAdvance();
+    stopBlitzMode(false);
     synth.stopPending();
+    synth.stopMetronome();
+    synth.stopDrone();
     wakeLock.setEnabled(false);
     activeDrillMode = null;
     renderProgressView();
@@ -338,6 +580,7 @@ function applyRoute(route) {
     });
   } else if (route.view === 'sandbox') {
     clearAutoAdvance();
+    stopBlitzMode(false);
     synth.stopPending();
     activeDrillMode = null;
     if (settings.wakeLockEnabled) wakeLock.setEnabled(true);
@@ -346,8 +589,8 @@ function applyRoute(route) {
   }
 }
 
-function navigateTo(view, mode = settings.mode, drawer = false, sandboxTab = sandbox.getTab()) {
-  const targetHash = buildHash(view, mode, drawer, sandboxTab);
+function navigateTo(view, mode = settings.mode, drawer = false, sandboxTab = sandbox.getTab(), menuCat = activeMenuCategory) {
+  const targetHash = buildHash(view, mode, drawer, sandboxTab, menuCat);
   if (window.location.hash !== targetHash) {
     window.location.hash = targetHash;
   }
@@ -355,7 +598,8 @@ function navigateTo(view, mode = settings.mode, drawer = false, sandboxTab = san
 }
 
 function showMenu() {
-  navigateTo('menu', settings.mode, false);
+  activeMenuCategory = null;
+  navigateTo('menu', settings.mode, false, sandbox.getTab(), null);
 }
 
 function startMode(mode) {
@@ -402,7 +646,8 @@ function updateMenuBadges() {
     sharps: 'Sharps Only',
     flats: 'Flats Only',
   };
-  el.menuEnvBadge.textContent = `${orient} · Frets ${range.minFret}–${range.maxFret} · ${accMap[settings.accidentalMode] || 'Natural Notes'}`;
+  const capoPart = range.capoFret > 0 ? ` · Capo ${range.capoFret}` : '';
+  el.menuEnvBadge.textContent = `${orient} · Frets ${range.minFret}–${range.maxFret} · ${accMap[settings.accidentalMode] || 'Natural Notes'}${capoPart}`;
 
   const daily = getDailyProgress(stats, settings.dailyGoal);
   el.menuDailyGoalBadge.textContent = `Today: ${daily.repsToday}/${daily.goal}${daily.streak > 0 ? ` · 🔥${daily.streak}d` : ''}`;
@@ -410,9 +655,12 @@ function updateMenuBadges() {
 
 function renderDrillFretboard() {
   const range = getActiveFretRange();
+  const tuning = resolveTuning(settings);
   drawFretboardSvg(el.fretboardSvg, {
     idPrefix: 'drill',
     tuningKey: settings.tuning,
+    tuningMidis: tuning.midis,
+    capoFret: tuning.capoFret,
     accidentalMode: settings.accidentalMode,
     activeStrings: settings.activeStrings,
     leftHanded: settings.leftHanded,
@@ -463,69 +711,98 @@ function renderDrillKeypad() {
     renderScaleIdKeypad(el.answerKeypad, (scaleKey, btn) => {
       handleScaleIdGuess(buildModeCtx(), scaleKey, btn);
     });
+  } else if (mode === 'progressions') {
+    renderProgressionControls({
+      keypadEl: el.answerKeypad,
+      settings,
+      onSettingsUpdate: ({ restartQuestion }) => {
+        saveSettings(settings);
+        if (restartQuestion) pickNextQuestion();
+      },
+    });
   }
 }
 
 function buildModeCtx() {
+  const markCorrectFn = ({ buttonEl = null, feedback = '', markers = null, connector = null, cells = [] }) => {
+    isLocked = true;
+    pulseHaptic(14);
+    triggerPromptAnimation('correct');
+    if (buttonEl) buttonEl.classList.add('correct');
+
+    const elapsedMs = Date.now() - questionStartMs;
+    session.total += 1;
+    if (!questionFailedOnce) {
+      session.correct += 1;
+      session.streak += 1;
+    } else {
+      session.streak = 0;
+    }
+    if (blitzActive) {
+      blitzTotal += 1;
+      if (!questionFailedOnce) blitzScore += 1;
+    }
+    updateStatsUI();
+
+    for (const c of cells) {
+      recordFretAttempt(stats, {
+        stringIndex: c.stringIndex,
+        fret: c.fret,
+        correct: !questionFailedOnce,
+        elapsedMs,
+        mode: settings.mode,
+      });
+    }
+    recordDailyRep(stats, settings.dailyGoal);
+    saveStats(stats);
+
+    if (markers && currentQuestion) currentQuestion.markers = markers;
+    if (connector !== undefined && currentQuestion) currentQuestion.connector = connector;
+    renderDrillFretboard();
+    setFeedback(feedback, 'is-correct');
+
+    if (settings.autoAdvance) {
+      autoAdvanceTimer = setTimeout(pickNextQuestion, blitzActive ? 420 : settings.autoAdvanceMs);
+    }
+  };
+
+  const markWrongFn = ({ buttonEl = null, feedback = '', markers = null, connector = undefined }) => {
+    questionFailedOnce = true;
+    pulseHaptic([12, 30, 12]);
+    triggerPromptAnimation('wrong');
+    if (buttonEl) {
+      buttonEl.classList.remove('wrong');
+      void buttonEl.offsetWidth;
+      buttonEl.classList.add('wrong');
+    }
+    if (markers && currentQuestion) currentQuestion.markers = markers;
+    if (connector !== undefined && currentQuestion) currentQuestion.connector = connector;
+    renderDrillFretboard();
+    setFeedback(feedback, 'is-wrong');
+  };
+
   return {
     settings,
     stats,
+    range: getActiveFretRange(),
     activeRange: getActiveFretRange(),
     prevQuestion: currentQuestion,
+    currentQuestion,
     question: currentQuestion,
     synth,
     setFeedback,
     renderBoard: renderDrillFretboard,
-    markCorrect: ({ buttonEl = null, feedback = '', markers = null, connector = null, cells = [] }) => {
-      isLocked = true;
-      pulseHaptic(14);
-      triggerPromptAnimation('correct');
-      if (buttonEl) buttonEl.classList.add('correct');
-
-      const elapsedMs = Date.now() - questionStartMs;
-      session.total += 1;
-      if (!questionFailedOnce) {
-        session.correct += 1;
-        session.streak += 1;
-      } else {
-        session.streak = 0;
-      }
-      updateStatsUI();
-
-      for (const c of cells) {
-        recordFretAttempt(stats, {
-          stringIndex: c.stringIndex,
-          fret: c.fret,
-          correct: !questionFailedOnce,
-          elapsedMs,
-          mode: settings.mode,
-        });
-      }
-      recordDailyRep(stats, settings.dailyGoal);
-      saveStats(stats);
-
-      if (markers && currentQuestion) currentQuestion.markers = markers;
-      if (connector !== undefined && currentQuestion) currentQuestion.connector = connector;
-      renderDrillFretboard();
-      setFeedback(feedback, 'is-correct');
-
-      if (settings.autoAdvance) {
-        autoAdvanceTimer = setTimeout(pickNextQuestion, settings.autoAdvanceMs);
-      }
+    renderDrillFretboard,
+    markCorrect: markCorrectFn,
+    markWrong: markWrongFn,
+    onCorrectFret: ({ stringIndex, fret, message }) => {
+      markCorrectFn({
+        feedback: message,
+        cells: [{ stringIndex, fret }],
+      });
     },
-    markWrong: ({ buttonEl = null, feedback = '', markers = null, connector = undefined }) => {
-      questionFailedOnce = true;
-      pulseHaptic([12, 30, 12]);
-      triggerPromptAnimation('wrong');
-      if (buttonEl) {
-        buttonEl.classList.remove('wrong');
-        void buttonEl.offsetWidth;
-        buttonEl.classList.add('wrong');
-      }
-      if (markers && currentQuestion) currentQuestion.markers = markers;
-      if (connector !== undefined && currentQuestion) currentQuestion.connector = connector;
-      renderDrillFretboard();
-      setFeedback(feedback, 'is-wrong');
+    onWrongFret: ({ message }) => {
+      markWrongFn({ feedback: message });
     },
   };
 }
@@ -551,9 +828,12 @@ function pickNextQuestion() {
     currentQuestion = pickSeventhShellQuestion(ctx);
   } else if (mode === 'scaleId') {
     currentQuestion = pickScaleIdQuestion(ctx);
+  } else if (mode === 'progressions') {
+    currentQuestion = pickProgressionQuestion(ctx);
   }
 
   el.promptTarget.textContent = currentQuestion?.prompt || '—';
+  syncDroneForQuestion();
   renderDrillKeypad();
   renderDrillFretboard();
 }
@@ -574,9 +854,10 @@ function handleDrillFretTap(stringIndex, fret) {
     handleTriadFretTap(ctx, stringIndex, fret);
   } else if (mode === 'seventhShell') {
     handleSeventhShellFretTap(ctx, stringIndex, fret);
+  } else if (mode === 'progressions') {
+    handleProgressionFretTap(ctx, stringIndex, fret);
   } else {
-    // Audition any tapped fret in identification modes
-    const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+    const tuning = resolveTuning(settings);
     if (settings.soundEnabled) synth.playMidi(tuning.midis[stringIndex] + fret);
   }
 }
@@ -590,6 +871,7 @@ function replayActiveAudio() {
   else if (mode === 'triad' || mode === 'reverseTriad') replayTriadAudio(currentQuestion, synth);
   else if (mode === 'seventhShell') replaySeventhShellAudio(currentQuestion, synth);
   else if (mode === 'scaleId') replayScaleIdAudio(currentQuestion, synth);
+  else if (mode === 'progressions') replayProgressionAudio(currentQuestion, synth);
 }
 
 // =========================================================
@@ -626,7 +908,7 @@ function renderProgressView() {
 
   el.progressSubText.textContent = 'Green = fast & accurate · Gold = learning · Coral = weak spot';
   const range = getActiveFretRange();
-  const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+  const tuning = resolveTuning(settings);
   const markers = [];
 
   for (let s = 0; s < tuning.midis.length; s++) {
@@ -652,6 +934,8 @@ function renderProgressView() {
   drawFretboardSvg(el.heatmapSvg, {
     idPrefix: 'heat',
     tuningKey: settings.tuning,
+    tuningMidis: tuning.midis,
+    capoFret: tuning.capoFret,
     accidentalMode: settings.accidentalMode,
     activeStrings: settings.activeStrings,
     leftHanded: settings.leftHanded,
@@ -665,8 +949,45 @@ function renderProgressView() {
 }
 
 // =========================================================
-// SETTINGS UI WIRING
+// SETTINGS UI WIRING + CUSTOM TUNINGS + VIRTUAL CAPO
 // =========================================================
+function renderCustomTuningEditor() {
+  el.customTuningStrings.innerHTML = '';
+  const total = customDraftMidis.length;
+  for (let s = total - 1; s >= 0; s--) {
+    const row = document.createElement('div');
+    row.className = 'custom-tuning-row';
+
+    const label = document.createElement('span');
+    label.textContent = `S${total - s}: ${formatMidiNote(customDraftMidis[s], settings.accidentalMode)}`;
+
+    const btns = document.createElement('div');
+    btns.className = 'dock-group';
+
+    const down = document.createElement('button');
+    down.type = 'button';
+    down.className = 'chip-btn';
+    down.textContent = '−';
+    down.addEventListener('click', () => {
+      customDraftMidis[s] = Math.max(24, customDraftMidis[s] - 1);
+      renderCustomTuningEditor();
+    });
+
+    const up = document.createElement('button');
+    up.type = 'button';
+    up.className = 'chip-btn';
+    up.textContent = '+';
+    up.addEventListener('click', () => {
+      customDraftMidis[s] = Math.min(80, customDraftMidis[s] + 1);
+      renderCustomTuningEditor();
+    });
+
+    btns.append(down, up);
+    row.append(label, btns);
+    el.customTuningStrings.append(row);
+  }
+}
+
 function populateSettingsUI() {
   el.settingTuning.innerHTML = '';
   for (const [key, def] of Object.entries(TUNINGS)) {
@@ -675,11 +996,21 @@ function populateSettingsUI() {
     opt.textContent = def.name;
     el.settingTuning.append(opt);
   }
+  for (const ct of settings.customTunings || []) {
+    const opt = document.createElement('option');
+    opt.value = ct.id;
+    opt.textContent = `★ ${ct.name}`;
+    el.settingTuning.append(opt);
+  }
   el.settingTuning.value = settings.tuning;
+
+  const isCustomSelected = Boolean(settings.customTunings?.some((t) => t.id === settings.tuning));
+  el.deleteCustomTuningBtn.classList.toggle('hidden', !isCustomSelected);
+  el.settingCapo.value = String(settings.capoFret || 0);
 
   const portrait = isPortraitPhone();
   el.rangeModeHint.textContent = portrait
-    ? 'Portrait mode: clamped to frets 0–5 (rotate for 0–12)'
+    ? 'Portrait mode: frets 0–5 (shifts with Capo; rotate for 0–12)'
     : 'Landscape/Desktop mode: frets 0–12';
   el.settingMinFret.max = portrait ? '5' : '12';
   el.settingMaxFret.max = portrait ? '5' : '12';
@@ -728,12 +1059,12 @@ function populateSettingsUI() {
 }
 
 function renderStringTogglePills() {
-  const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+  const tuning = resolveTuning(settings);
   const activeSet = new Set(settings.activeStrings);
   el.settingStrings.innerHTML = '';
 
   for (let s = tuning.midis.length - 1; s >= 0; s--) {
-    const info = getStringInfo(tuning.midis, s, settings.accidentalMode);
+    const info = getStringInfo(tuning.effectiveMidis, s, settings.accidentalMode);
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `string-pill${activeSet.has(s) ? ' active' : ''}`;
@@ -852,6 +1183,7 @@ function applySettingsChange() {
   el.settingMaxFret.value = String(settings.maxFret);
   updateSoundButtonIcon();
   updateMenuBadges();
+  updateToolsUI();
 
   if (currentView === 'drill') pickNextQuestion();
   else if (currentView === 'heatmap') renderProgressView();
@@ -880,12 +1212,22 @@ function initEvents() {
   };
   window.addEventListener('pointerdown', unlockOnce, { passive: true });
 
-  // Menu Cards
-  document.querySelectorAll('.mode-card[data-mode]').forEach((card) => {
+  // Categorized Menu Navigation
+  document.querySelectorAll('.category-card[data-category]').forEach((card) => {
     card.addEventListener('click', () => {
       pulseHaptic(8);
-      startMode(card.dataset.mode);
+      navigateTo('menu', settings.mode, false, sandbox.getTab(), card.dataset.category);
     });
+  });
+
+  el.submenuBackBtn.addEventListener('click', () => {
+    pulseHaptic(8);
+    navigateTo('menu', settings.mode, false, sandbox.getTab(), null);
+  });
+
+  el.quickResumeBtn.addEventListener('click', () => {
+    pulseHaptic(8);
+    startMode(settings.lastMode || 'identify');
   });
 
   el.openSandboxBtn.addEventListener('click', () => {
@@ -915,6 +1257,44 @@ function initEvents() {
   el.resetStatsBtn.addEventListener('click', () => {
     session = { correct: 0, total: 0, streak: 0 };
     updateStatsUI();
+  });
+
+  // Practice Tools Popover
+  el.toggleToolsBtn.addEventListener('click', () => {
+    toolsOpen = !toolsOpen;
+    el.practiceToolsPopover.classList.toggle('hidden', !toolsOpen);
+    updateToolsUI();
+  });
+
+  el.toolMetroBtn.addEventListener('click', toggleMetronome);
+  el.toolBpmDown.addEventListener('click', () => {
+    settings.metronomeBpm = Math.max(40, settings.metronomeBpm - 5);
+    synth.setMetronomeBpm(settings.metronomeBpm);
+    saveSettings(settings);
+    updateToolsUI();
+  });
+  el.toolBpmUp.addEventListener('click', () => {
+    settings.metronomeBpm = Math.min(200, settings.metronomeBpm + 5);
+    synth.setMetronomeBpm(settings.metronomeBpm);
+    saveSettings(settings);
+    updateToolsUI();
+  });
+
+  el.toolDroneSelect.addEventListener('change', (e) => {
+    const val = e.target.value;
+    droneMode = val === 'off' || val === 'auto' ? val : Number(val);
+    syncDroneForQuestion();
+    updateToolsUI();
+  });
+
+  el.toolCapoSelect.addEventListener('change', (e) => {
+    settings.capoFret = Number(e.target.value) || 0;
+    applySettingsChange();
+  });
+
+  el.toolBlitzBtn.addEventListener('click', () => {
+    if (blitzActive) stopBlitzMode(true);
+    else startBlitzMode();
   });
 
   // Progress filter tabs
@@ -972,14 +1352,53 @@ function initEvents() {
     updateMenuBadges();
   });
 
-  // Settings controls
+  // Settings controls + Custom Tunings + Virtual Capo
   el.settingTuning.addEventListener('change', (e) => {
     settings.tuning = e.target.value;
-    const count = TUNINGS[settings.tuning].midis.length;
+    const count = resolveTuning(settings).midis.length;
     settings.activeStrings = Array.from({ length: count }, (_, i) => i);
+    populateSettingsUI();
+    applySettingsChange();
+  });
+
+  el.toggleCustomTuningBtn.addEventListener('click', () => {
+    const willOpen = el.customTuningEditor.classList.contains('hidden');
+    el.customTuningEditor.classList.toggle('hidden', !willOpen);
+    if (willOpen) {
+      customDraftMidis = [...resolveTuning(settings).midis];
+      el.customTuningName.value = '';
+      renderCustomTuningEditor();
+    }
+  });
+
+  el.saveCustomTuningBtn.addEventListener('click', () => {
+    const rawName = el.customTuningName.value.trim();
+    const fallbackName = customDraftMidis.map((m) => formatMidiNote(m, settings.accidentalMode).replace(/\d+$/, '')).join(' ');
+    const name = rawName || `Custom (${fallbackName})`;
+    const id = `custom_${Date.now()}`;
+    if (!Array.isArray(settings.customTunings)) settings.customTunings = [];
+    settings.customTunings.push({ id, name, midis: [...customDraftMidis] });
+    settings.tuning = id;
+    settings.activeStrings = Array.from({ length: customDraftMidis.length }, (_, i) => i);
+    el.customTuningEditor.classList.add('hidden');
+    populateSettingsUI();
+    applySettingsChange();
+  });
+
+  el.deleteCustomTuningBtn.addEventListener('click', () => {
+    settings.customTunings = (settings.customTunings || []).filter((t) => t.id !== settings.tuning);
+    settings.tuning = 'standard';
+    settings.activeStrings = [0, 1, 2, 3, 4, 5];
+    populateSettingsUI();
+    applySettingsChange();
+  });
+
+  el.settingCapo.addEventListener('change', (e) => {
+    settings.capoFret = Number(e.target.value) || 0;
     renderStringTogglePills();
     applySettingsChange();
   });
+
   el.settingMinFret.addEventListener('change', (e) => {
     settings.minFret = Number(e.target.value);
     applySettingsChange();
@@ -1066,6 +1485,7 @@ function initEvents() {
   el.resetSettingsBtn.addEventListener('click', () => {
     settings = sanitizeSettings(DEFAULT_SETTINGS);
     resetTriadChain();
+    resetProgressionLoop();
     populateSettingsUI();
     applySettingsChange();
   });
@@ -1119,7 +1539,7 @@ function initEvents() {
     if (e.key === 'r' || e.key === 'R') {
       replayActiveAudio();
     } else if (e.key === ' ' || e.key === 'Enter') {
-      if (document.activeElement?.tagName !== 'BUTTON') {
+      if (e.target.tagName !== 'BUTTON' && e.target.tagName !== 'SELECT') {
         e.preventDefault();
         pickNextQuestion();
       }
@@ -1127,18 +1547,26 @@ function initEvents() {
   });
 }
 
-// =========================================================
-// BOOT & SERVICE WORKER
-// =========================================================
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
-  });
+function registerServiceWorker() {
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    });
+  }
 }
 
-applyReducedMotionClass();
-updateSoundButtonIcon();
-updateStatsUI();
-updateViewportHeight();
-initEvents();
-applyRoute(parseHash(window.location.hash));
+function init() {
+  applyReducedMotionClass();
+  updateViewportHeight();
+  updateStatsUI();
+  updateSoundButtonIcon();
+  initEvents();
+  registerServiceWorker();
+
+  if (!window.location.hash) {
+    window.location.hash = '#menu';
+  }
+  applyRoute(parseHash(window.location.hash));
+}
+
+init();

@@ -3,7 +3,8 @@
 // Highlights scale tones on the neck & plays melodic run;
 // user identifies the Scale or Mode from the keypad.
 // =========================================================
-import { TUNINGS, midiToPitchClass } from '../theory.js';
+import { TUNINGS,
+  resolveTuning, midiToPitchClass } from '../theory.js';
 import { getScaleAnalysis, getScalePlaybackMidis } from '../sandbox-theory.js';
 
 export const DRILL_SCALES = [
@@ -21,7 +22,7 @@ export const DRILL_SCALES = [
 
 export function pickScaleIdQuestion(ctx) {
   const { settings, activeRange, prevQuestion, synth } = ctx;
-  const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+  const tuning = resolveTuning(settings);
   const roots = settings.accidentalMode === 'natural'
     ? [0, 2, 4, 5, 7, 9, 11]
     : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
@@ -85,7 +86,7 @@ export function handleScaleIdGuess(ctx, guessedKey, buttonEl) {
   if (!question || question.type !== 'scaleId') return;
 
   synth.ensureContext();
-  const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+  const tuning = resolveTuning(settings);
   const activeRange = ctx.activeRange;
 
   if (guessedKey === question.scaleKey) {

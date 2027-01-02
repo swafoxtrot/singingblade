@@ -7,6 +7,7 @@
 // =========================================================
 import {
   TUNINGS,
+  resolveTuning,
   TRIAD_INVERSIONS,
   TRIAD_QUALITIES,
   buildTriadQuestionPool,
@@ -66,7 +67,7 @@ export function pickTriadQuestion(ctx) {
     settings.accidentalMode
   );
   const chordName = `${spelled.rootName} ${candidate.quality.short}`;
-  const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+  const tuning = resolveTuning(settings);
   const totalStrings = tuning.midis.length;
   const stringLabel = candidate.stringSet.strings
     .slice()
@@ -233,7 +234,7 @@ export function handleReverseTriadConfirm(ctx, confirmBtn) {
 
 export function handleTriadFretTap(ctx, stringIndex, fret) {
   const { question, settings, synth, markWrong, markCorrect, renderBoard } = ctx;
-  const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+  const tuning = resolveTuning(settings);
   const tappedMidi = tuning.midis[stringIndex] + fret;
 
   if (settings.soundEnabled) synth.playMidi(tappedMidi);

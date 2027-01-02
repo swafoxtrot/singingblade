@@ -7,6 +7,7 @@
 // =========================================================
 import {
   TUNINGS,
+  resolveTuning,
   buildIntervalQuestionMap,
   formatPitchClass,
   getIntervalBySemitones,
@@ -229,7 +230,7 @@ export function handleIntervalIdGuess(ctx, guessedSemi, buttonEl) {
 
 export function handleIntervalFretTap(ctx, stringIndex, fret) {
   const { question, stats, settings, synth, markWrong, markCorrect } = ctx;
-  const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+  const tuning = resolveTuning(settings);
   const tappedMidi = tuning.midis[stringIndex] + fret;
 
   if (settings.soundEnabled) synth.playMidi(tappedMidi);

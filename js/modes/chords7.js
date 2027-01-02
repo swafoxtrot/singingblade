@@ -4,6 +4,7 @@
 // =========================================================
 import {
   TUNINGS,
+  resolveTuning,
   buildSeventhShellPool,
   formatPitchClass,
   midiToPitchClass,
@@ -35,7 +36,7 @@ export function pickSeventhShellQuestion(ctx) {
     settings.accidentalMode
   );
   const chordName = `${spelled.rootName}${candidate.quality.short}`;
-  const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+  const tuning = resolveTuning(settings);
   const totalStrings = tuning.midis.length;
   const stringLabel = candidate.stringSet.strings
     .slice()
@@ -60,7 +61,7 @@ export function pickSeventhShellQuestion(ctx) {
 
 export function handleSeventhShellFretTap(ctx, stringIndex, fret) {
   const { question, settings, synth, markWrong, markCorrect, renderBoard } = ctx;
-  const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+  const tuning = resolveTuning(settings);
   const tappedMidi = tuning.midis[stringIndex] + fret;
 
   if (settings.soundEnabled) synth.playMidi(tappedMidi);

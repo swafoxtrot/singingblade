@@ -93,6 +93,47 @@ export const SHELL_VOICING_TYPES = [
   { key: 'R-7-3', label: 'R–7–3 Shell', roles: ['root', 'seventh', 'third'] },
 ];
 
+
+export function resolveTuning(settings) {
+  const key = settings?.tuning || "standard";
+  const capoFret = Math.max(0, Math.min(7, Number(settings?.capoFret) || 0));
+  let base = TUNINGS[key];
+  if (!base && Array.isArray(settings?.customTunings)) {
+    base = settings.customTunings.find((t) => t.id === key);
+  }
+  if (!base) base = TUNINGS.standard;
+  const baseMidis = [...base.midis];
+  return {
+    key,
+    name: base.name,
+    midis: baseMidis,
+    baseMidis,
+    capoFret,
+    effectiveMidis: baseMidis.map((m) => m + capoFret),
+  };
+}
+
+export function getEffectiveFretBounds(settings, isPortrait = false) {
+  const capoFret = Math.max(0, Math.min(7, Number(settings?.capoFret) || 0));
+  let minFret = Math.max(0, Math.min(12, Number(settings?.minFret) || 0));
+  let maxFret = Math.max(0, Math.min(12, Number(settings?.maxFret) ?? 12));
+  if (isPortrait) {
+    const span = Math.min(5, Math.max(3, maxFret - minFret));
+    if (capoFret > 0) {
+      minFret = capoFret;
+      maxFret = Math.min(12, capoFret + span);
+    } else {
+      minFret = Math.min(minFret, 5);
+      maxFret = Math.min(maxFret, 5);
+    }
+  } else if (capoFret > 0) {
+    minFret = Math.max(minFret, capoFret);
+    if (maxFret < minFret) maxFret = Math.min(12, minFret + 5);
+  }
+  if (minFret > maxFret) [minFret, maxFret] = [maxFret, minFret];
+  return { minFret, maxFret, capoFret };
+}
+
 export function midiToFreq(midi) {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
@@ -284,7 +325,7 @@ export function getIntervalChoices(activeIntervals, includeCompound = false) {
  * for Name That Note and Note Finder drills.
  */
 export function buildQuestionPool(settings) {
-  const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+  const tuning = resolveTuning(settings);
   const pool = [];
 
   for (const stringIndex of settings.activeStrings) {
@@ -309,7 +350,7 @@ export function buildQuestionPool(settings) {
  * Supports optional compound intervals (m9, M9, P11, M13) when in 0-12 range.
  */
 export function buildIntervalQuestionMap(settings, { includeCompound = false } = {}) {
-  const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+  const tuning = resolveTuning(settings);
   const baseAllowed = Array.isArray(settings.activeIntervals) && settings.activeIntervals.length > 0
     ? settings.activeIntervals
     : INTERVALS.map((i) => i.semitones);
@@ -458,7 +499,7 @@ export function findTriadVoicings({
 }
 
 export function buildTriadQuestionPool(settings) {
-  const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+  const tuning = resolveTuning(settings);
   const totalStrings = tuning.midis.length;
   if (totalStrings < 3) return [];
 
@@ -506,7 +547,7 @@ export function buildTriadQuestionPool(settings) {
  * minimizing average fret distance between consecutive inversions.
  */
 export function buildVoiceLeadingChain(settings, chainLen = 4) {
-  const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+  const tuning = resolveTuning(settings);
   const totalStrings = tuning.midis.length;
   const activeSet = new Set(settings.activeStrings);
   const stringSets = getTriadStringSets(totalStrings, Boolean(settings.triadSpread))
@@ -575,7 +616,7 @@ export function buildVoiceLeadingChain(settings, chainLen = 4) {
 // 7TH CHORD SHELL VOICINGS (R-3-7 & R-7-3)
 // =========================================================
 export function buildSeventhShellPool(settings) {
-  const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+  const tuning = resolveTuning(settings);
   const totalStrings = tuning.midis.length;
   if (totalStrings < 4) return [];
 

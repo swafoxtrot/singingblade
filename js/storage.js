@@ -4,7 +4,7 @@
 // Interval Confusion Matrix, Daily Goal & Practice Streak,
 // and Full JSON Export / Restore.
 // =========================================================
-import { TUNINGS, INTERVALS, ALL_INTERVALS } from './theory.js';
+import { TUNINGS, INTERVALS, ALL_INTERVALS, resolveTuning } from './theory.js';
 
 export const SETTINGS_STORAGE_KEY = 'singingblade_v4_settings';
 export const STATS_STORAGE_KEY = 'singingblade_v4_stats';
@@ -19,6 +19,7 @@ export const VALID_MODES = [
   'reverseTriad',
   'seventhShell',
   'scaleId',
+  'progressions',
 ];
 
 export const DEFAULT_SETTINGS = {
@@ -47,6 +48,14 @@ export const DEFAULT_SETTINGS = {
   triadSpread: false,
   triadNoTrainingWheels: false,
   dailyGoal: 50,
+  customTunings: [],
+  capoFret: 0,
+  metronomeBpm: 80,
+  droneRoot: 'auto',
+  progressionId: 'major_ii_v_i',
+  progressionKey: 'random',
+  progressionFocus: 'guideTones',
+  lastMode: 'identify',
 };
 
 function todayKey() {
@@ -67,8 +76,9 @@ function yesterdayKey() {
 
 export function createEmptyStats() {
   return {
-    version: '4.1',
-    cells: {},            // "s:f" -> { attempts, correct, totalMs, byCat: { notes: {...}, intervals: {...}, triads: {...}, chordsScales: {...} } }
+    version: '4.2',
+    cells: {},
+    blitzBests: {},            // "s:f" -> { attempts, correct, totalMs, byCat: { notes: {...}, intervals: {...}, triads: {...}, chordsScales: {...} } }
     intervalConfusions: {}, // "expected:guessed" -> count
     daily: {
       goal: 50,
@@ -81,8 +91,22 @@ export function createEmptyStats() {
 
 export function sanitizeSettings(raw) {
   const s = { ...DEFAULT_SETTINGS, ...(raw || {}) };
-  if (!TUNINGS[s.tuning]) s.tuning = DEFAULT_SETTINGS.tuning;
-  const totalStrings = TUNINGS[s.tuning].midis.length;
+  s.customTunings = Array.isArray(s.customTunings)
+    ? s.customTunings
+        .filter((t) => t && typeof t.id === 'string' && typeof t.name === 'string' && Array.isArray(t.midis) && t.midis.length >= 4 && t.midis.length <= 6)
+        .map((t) => ({ id: t.id, name: t.name.slice(0, 40), midis: t.midis.map((m) => Math.max(20, Math.min(84, Math.floor(Number(m) || 40)))) }))
+    : [];
+  const resolved = resolveTuning(s);
+  s.tuning = resolved.key;
+  const totalStrings = resolved.midis.length;
+  s.capoFret = Math.max(0, Math.min(7, Number.isFinite(Number(s.capoFret)) ? Math.floor(Number(s.capoFret)) : 0));
+  s.metronomeBpm = Math.max(40, Math.min(200, Number.isFinite(Number(s.metronomeBpm)) ? Math.floor(Number(s.metronomeBpm)) : 80));
+  if (s.droneRoot !== 'auto') {
+    const dr = Number(s.droneRoot);
+    s.droneRoot = Number.isInteger(dr) && dr >= 0 && dr <= 11 ? dr : 'auto';
+  }
+  if (!['guideTones', 'triads'].includes(s.progressionFocus)) s.progressionFocus = 'guideTones';
+  if (!VALID_MODES.includes(s.lastMode)) s.lastMode = 'identify';
 
   s.minFret = Math.max(0, Math.min(12, Number.isFinite(Number(s.minFret)) ? Math.floor(Number(s.minFret)) : 0));
   s.maxFret = Math.max(0, Math.min(12, Number.isFinite(Number(s.maxFret)) ? Math.floor(Number(s.maxFret)) : 12));
@@ -299,7 +323,7 @@ export function exportBackupJson(settings, stats) {
   return JSON.stringify(
     {
       app: 'SingingBlade',
-      version: '4.1',
+      version: '4.2',
       exportedAt: new Date().toISOString(),
       settings,
       stats,
@@ -330,4 +354,25 @@ export function parseBackupJson(jsonText) {
       }
     : null;
   return { settings: nextSettings, stats: nextStats };
+}
+
+
+export function recordBlitzResult(stats, mode, score, total) {
+  if (!stats.blitzBests) stats.blitzBests = {};
+  const prev = stats.blitzBests[mode];
+  const accuracy = total > 0 ? Math.round((score / total) * 100) : 0;
+  if (!prev || score > prev.score || (score === prev.score && accuracy > prev.accuracy)) {
+    stats.blitzBests[mode] = {
+      score,
+      total,
+      accuracy,
+      date: todayKey(),
+    };
+    return true;
+  }
+  return false;
+}
+
+export function getBlitzBest(stats, mode) {
+  return stats?.blitzBests?.[mode] || null;
 }

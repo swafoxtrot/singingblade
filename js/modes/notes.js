@@ -3,6 +3,7 @@
 // =========================================================
 import {
   TUNINGS,
+  resolveTuning,
   buildQuestionPool,
   formatPitchClass,
   getNoteChoices,
@@ -38,7 +39,7 @@ export function pickNoteQuestion(ctx) {
     }
   }
 
-  const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+  const tuning = resolveTuning(settings);
 
   if (settings.mode === 'identify') {
     const sInfo = getStringInfo(tuning.midis, candidate.stringIndex, settings.accidentalMode);
@@ -117,7 +118,7 @@ export function handleNoteKeypadGuess(ctx, guessedPc, buttonEl) {
 
 export function handleNoteFretTap(ctx, stringIndex, fret) {
   const { question, settings, synth, markWrong, markCorrect } = ctx;
-  const tuning = TUNINGS[settings.tuning] || TUNINGS.standard;
+  const tuning = resolveTuning(settings);
   const tappedMidi = tuning.midis[stringIndex] + fret;
 
   if (settings.soundEnabled) synth.playMidi(tappedMidi);
